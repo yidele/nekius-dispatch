@@ -683,7 +683,10 @@ function driverMessage(req, leg){
   // a second volunteer is listed right after the first one's note
   const vol2 = byId(state.volunteers, req.volunteer2_id);
   const also = vol2 ? '\n' + [leg==='return' ? 'Also pick up from:' : 'Also deliver to:', vol2.name, vol2.address, mapUrl(vol2.address), vol2.note].filter(Boolean).join('\n') : '';
-  return renderTemplate(tmpl, {
+  // a drop-off from the walk-up tablet carries the ID printed on its bag labels (saved in the request's note)
+  const tabletId = (String(req.notes||'').match(/Tablet drop-off · ID (\d+)/) || [])[1];
+  const msg = renderTemplate(tmpl, {
+    tablet_id: tabletId ? 'K-' + tabletId : '',
     request_id: req.id, driver_name: driver?.name||'',
     // the client's name and bag count only matter to drivers for Mashilach clients; for families the address is enough
     client_name: client?.is_mashilach ? client.name : '', client_address: client?.address||'', client_phone: client?.phone||'', client_note: client?.note||'',
@@ -693,6 +696,10 @@ function driverMessage(req, leg){
     // the washer packages freely on the return leg, so no bag count there
     bags: leg==='return' || !client?.is_mashilach ? '' : bagsLabel(req.bags), requested_for: fmtDateTime(req.requested_for)
   });
+  // when the template doesn't place {tablet_id} itself, the ID goes right under the first line
+  if(!tabletId || /\{tablet_id\}/.test(tmpl||'')) return msg;
+  const [first, ...rest] = msg.split('\n');
+  return [first, 'Bag ID: K-' + tabletId, ...rest].join('\n');
 }
 // Bag counts are stored as numbers; 4 means "4 or more"
 function bagsLabel(n){ if(!n) return '—'; return Number(n)>=4 ? '4+' : String(n); }
@@ -1854,7 +1861,7 @@ function settings(){
     ${settingsSection('drivermsg','Driver Message templates', `
       <div class="field"><label>Pickup leg template</label><textarea id="set-dm-pickup" rows="4">${esc(s.driver_message_pickup_template||'')}</textarea></div>
       <div class="field"><label>Return leg template</label><textarea id="set-dm-return" rows="4">${esc(s.driver_message_return_template||'')}</textarea></div>
-      <div class="hint">{request_id} {driver_name} {client_name} {client_address} {client_map} {client_phone} {client_note} {volunteer_name} {volunteer_address} {volunteer_map} {volunteer_phone} {volunteer_note} {bags} {requested_for}</div>
+      <div class="hint">{request_id} {tablet_id} {driver_name} {client_name} {client_address} {client_map} {client_phone} {client_note} {volunteer_name} {volunteer_address} {volunteer_map} {volunteer_phone} {volunteer_note} {bags} {requested_for}</div>
       <div class="btn btn-primary btn-sm" style="margin-top:10px;" data-action="save-drivermsg-settings">Save</div>
     `)}
     ${settingsSection('users','Dispatcher access', `
