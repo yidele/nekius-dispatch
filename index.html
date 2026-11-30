@@ -685,7 +685,11 @@ function driverMessage(req, leg){
   const also = vol2 ? '\n' + [leg==='return' ? 'Also pick up from:' : 'Also deliver to:', vol2.name, vol2.address, mapUrl(vol2.address), vol2.note].filter(Boolean).join('\n') : '';
   // a drop-off from the walk-up tablet carries the ID printed on its bag labels (saved in the request's note)
   const tabletId = (String(req.notes||'').match(/Tablet drop-off · ID (\d+)/) || [])[1];
-  const msg = renderTemplate(tmpl, {
+  // for a tablet drop-off the bag ID goes where the client's name would be (unless the template places {tablet_id} itself)
+  let t = tmpl||'';
+  const idOnNameLine = tabletId && !/\{tablet_id\}/.test(t) && /\{client_name\}/.test(t);
+  if(idOnNameLine) t = t.split('\n').map(line=> /\{client_name\}/.test(line) ? 'Bag ID: {tablet_id}' : line).join('\n');
+  const msg = renderTemplate(t, {
     tablet_id: tabletId ? 'K-' + tabletId : '',
     request_id: req.id, driver_name: driver?.name||'',
     // the client's name and bag count only matter to drivers for Mashilach clients; for families the address is enough
@@ -696,8 +700,8 @@ function driverMessage(req, leg){
     // the washer packages freely on the return leg, so no bag count there
     bags: leg==='return' || !client?.is_mashilach ? '' : bagsLabel(req.bags), requested_for: fmtDateTime(req.requested_for)
   });
-  // when the template doesn't place {tablet_id} itself, the ID goes right under the first line
-  if(!tabletId || /\{tablet_id\}/.test(tmpl||'')) return msg;
+  // a template without a name line or {tablet_id}: the ID goes right under the first line
+  if(!tabletId || /\{tablet_id\}/.test(t)) return msg;
   const [first, ...rest] = msg.split('\n');
   return [first, 'Bag ID: K-' + tabletId, ...rest].join('\n');
 }
