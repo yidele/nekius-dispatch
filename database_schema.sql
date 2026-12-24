@@ -529,3 +529,14 @@ alter table volunteers add column if not exists phone2 text;
 alter table drivers add column if not exists phone2 text;
 alter table volunteers add column if not exists unavailable_at timestamptz;  -- counts like a turn in the rotation
 -- ============================================================
+
+-- ============================================================
+-- Phone line (migrations phone_line, set_my_phone)
+--   calls: every call in or out (written by the `voice` Edge Function, read by the team)
+--   app_settings: kvisa_number, twilio_account_sid, line_name/line_phone/line_profile_id/line_since (who gets calls),
+--     call_confirm ("Kvisa call, press 1" so a cell phone's own voicemail can't take the call)
+--   profiles.phone: a dispatcher's own cell (calling out rings it first)
+--   take_line(name, phone), set_my_phone(phone): any dispatcher
+--   Edge Function `voice` (supabase/functions/voice): Twilio webhooks + calling out + voicemail playback.
+--   Needs the Edge Function secret TWILIO_AUTH_TOKEN for calling out, voicemail playback and checking Twilio's signature.
+-- ============================================================

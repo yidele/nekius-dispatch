@@ -1,0 +1,80 @@
+// Browser test for the phone line screens. Run: NODE_PATH=$(npm root -g) node tests/phone-line.test.js [width]
+const { chromium } = require('playwright');
+const fs = require('fs'), path = require('path');
+const appPath = path.join(__dirname, '..', 'index.html');
+const width = Number(process.argv[2] || 390);
+const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  — ' + x : ''}`);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width, height: 844 } })).newPage();
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const voiceCalls = [];
+  page.on('dialog', d => d.accept());
+  await page.route('**/supabase.js', r => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8') }));
+  await page.route('**/functions/v1/voice**', async r => {
+    const u = new URL(r.request().url()), step = u.searchParams.get('step');
+    voiceCalls.push({ step, body: r.request().postData(), auth: r.request().headers()['authorization'] });
+    if (step === 'status') return r.fulfill({ contentType: 'application/json', body: '{"ready":true}' });
+    if (step === 'call') return r.fulfill({ contentType: 'application/json', body: '{"ok":true}' });
+    if (step === 'audio') return r.fulfill({ contentType: 'audio/mpeg', body: 'ID3' });
+    r.fulfill({ status: 400, body: '' });
+  });
+  await page.route('https://photon.komoot.io/**', r => r.abort());
+  await page.addInitScript(() => { HTMLMediaElement.prototype.play = function(){ window.__played = (window.__played || 0) + 1; return Promise.resolve(); }; });
+  await page.goto('file://' + appPath);
+  const tap = async sel => { await page.locator(sel).locator('visible=true').first().click({ timeout: 8000 }); await page.waitForTimeout(150); };
+  const nav = async r => { if (await page.locator('.thread-back').isVisible()) await tap('[data-action="close-thread"]'); if (await page.locator('.menu-btn').isVisible()) await tap('[data-action="toggle-menu"]'); await tap(`.nav-item[data-nav="${r}"]`); };
+  const db = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__db)));
+
+  await tap('[data-action="switch-auth"]');
+  await page.fill('#auth-name', 'Yidel K'); await page.fill('#auth-email', 'o@x.com'); await page.fill('#auth-password', 'secret123');
+  await tap('[data-action="do-signup"]');
+  await page.evaluate(() => {
+    const d = window.__db, t = m => new Date(Date.now() - m * 60000).toISOString();
+    d.volunteers.push({ id: 'v1', name: 'Suri Friedman', phone: '845-555-0201', status: 'active', available_days: [] });
+    d.calls.push(
+      { id: 1, direction: 'in', phone: '8455550201', status: 'answered', line_name: 'Abraham Greenfeld', duration: 95, created_at: t(90) },
+      { id: 2, direction: 'in', phone: '8455550301', status: 'voicemail', voicemail_sid: 'RE1', voicemail_seconds: 24, created_at: t(30) },
+      { id: 3, direction: 'in', phone: '8455550401', status: 'missed', created_at: t(10) });
+  });
+  await page.evaluate(() => loadAll()); await page.waitForTimeout(400);
+
+  check('the top bar shows who has the line', (await page.locator('.line-pill').textContent()).includes('Abraham'));
+  check('the app checked that the line is connected', voiceCalls.some(c => c.step === 'status'));
+
+  // calling out: first time asks for your own cell, then rings it
+  await nav('volunteers');
+  await tap('.list-card:has-text("Suri Friedman") [data-action="call-out"]');
+  check('first call out asks for your cell', await page.locator('.modal h2', { hasText: 'Your phone' }).count() === 1);
+  await page.fill('.modal [data-bind="phone"]', '845-555-9999');
+  await tap('.modal [data-action="save-my-phone"]');
+  const call = voiceCalls.find(c => c.step === 'call');
+  check('the call goes to the phone function with the number and your login', call && JSON.parse(call.body).to === '8455550201' && /^Bearer token-/.test(call.auth), JSON.stringify(call));
+  check('your cell is saved for next time', (await db()).profiles[0].phone === '+18455559999');
+
+  // take the line
+  await tap('[data-action="open-take-line"]');
+  check('Take the line shows who has it now', await page.locator('.modal .private', { hasText: 'Abraham Greenfeld' }).count() === 1);
+  await page.fill('.modal [data-bind="name"]', 'Yidel K');
+  await tap('.modal [data-action="take-line"]');
+  const s = (await db()).app_settings[0];
+  check('taking the line saves the name and number', s.line_name === 'Yidel K' && s.line_phone === '+18455559999');
+  check('the top bar shows the new name', (await page.locator('.line-pill').textContent()).includes('Yidel'));
+
+  // Calls tab and voicemail
+  await nav('messages');
+  check('Calls tab counts the new voicemail', (await page.locator('.tab[data-tab="calls"] .count').textContent()) === '1');
+  await tap('.tab[data-tab="calls"]');
+  check('calls are listed: answered, voicemail, missed', await page.locator('.conv-row', { hasText: 'answered by Abraham' }).count() === 1
+    && await page.locator('.conv-row', { hasText: 'Voicemail · 0:24' }).count() === 1 && await page.locator('.conv-row', { hasText: 'Missed call' }).count() === 1);
+  await tap('.conv-row:has-text("Voicemail") [data-action="play-vm"]');
+  await page.waitForTimeout(300);
+  check('playing a voicemail loads it with your login and marks it heard', voiceCalls.some(c => c.step === 'audio') && (await page.evaluate(() => window.__played)) === 1 && !!(await db()).calls.find(c => c.id === 2).heard_at);
+  check('the voicemail count goes away', await page.locator('.tab[data-tab="calls"] .count').count() === 0);
+  await tap('.conv-row:has-text("Suri Friedman")');
+  check('a person\'s conversation shows their calls', await page.locator('.call-chip', { hasText: 'answered by Abraham' }).count() === 1);
+  check('no JavaScript errors', errors.length === 0, errors.join(' | '));
+  console.log(results.join('\n'));
+  await browser.close();
+  process.exit(results.some(r => r.startsWith('FAIL')) ? 1 : 0);
+})().catch(e => { console.log(results.join('\n')); console.error('CRASH', e.message.split('\n')[0]); process.exit(1); });
