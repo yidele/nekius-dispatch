@@ -2761,7 +2761,8 @@ function initEvents(){
       case 'open-take-line':
         state.modal = {type:'takeLine'}; state.draft = {name: state.profile?.name || '', phone: state.profile?.phone ? fmtPhone(state.profile.phone) : ''}; state.menuOpen = false; render(); break;
       case 'take-line': {
-        const {data, error} = await sb.rpc('take_line', {p_name: state.draft.name, p_phone: state.draft.phone});
+        // real phones ring, so this always goes to the real database, even in Practice mode
+        const {data, error} = await realSb.rpc('take_line', {p_name: state.draft.name, p_phone: state.draft.phone});
         if(error){ showToast(error.message); break; }
         state.settings = {...state.settings, ...data, line_since: new Date().toISOString()};
         if(state.profile) state.profile.phone = data.line_phone;
@@ -2769,7 +2770,7 @@ function initEvents(){
       }
       case 'call-out': await callOut(actionEl.getAttribute('data-phone')); break;
       case 'save-my-phone': {
-        const {data, error} = await sb.rpc('set_my_phone', {p_phone: state.draft.phone});
+        const {data, error} = await realSb.rpc('set_my_phone', {p_phone: state.draft.phone});
         if(error){ showToast(error.message); break; }
         state.profile.phone = data; const to = state.modal.to; state.modal = null; render(); await callOut(to); break;
       }
@@ -3246,6 +3247,9 @@ async function voiceFetch(step, opts = {}){
 }
 async function checkVoice(){
   try{ const r = await voiceFetch('status'); const d = await r.json(); if(!!d.ready !== state.voiceReady){ state.voiceReady = !!d.ready; render(); } }catch(_){}
+  // who has the line is real-world, so read it from the real database (Practice mode works on a copy)
+  try{ const {data} = await realSb.from('app_settings').select('line_name,line_phone,line_since,call_confirm').eq('id',1).maybeSingle();
+    if(data && data.line_name !== state.settings.line_name){ state.settings = {...state.settings, ...data}; render(); } }catch(_){}
 }
 function newVoicemails(){ return state.calls.filter(c=>c.status==='voicemail' && !c.heard_at).length; }
 function fmtDuration(sec){ sec = Number(sec)||0; return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`; }

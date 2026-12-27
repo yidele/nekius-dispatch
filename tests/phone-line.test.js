@@ -73,6 +73,16 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
   check('the voicemail count goes away', await page.locator('.tab[data-tab="calls"] .count').count() === 0);
   await tap('.conv-row:has-text("Suri Friedman")');
   check('a person\'s conversation shows their calls', await page.locator('.call-chip', { hasText: 'answered by Abraham' }).count() === 1);
+  // in Practice mode, taking the line still really changes who gets calls
+  await nav('messages');
+  await tap('[data-action="practice-start"]');
+  check('practice mode is on', await page.locator('.practice-bar').count() === 1);
+  await tap('[data-action="open-take-line"]');
+  await page.fill('.modal [data-bind="name"]', 'Chaim Practice'); await page.fill('.modal [data-bind="phone"]', '845-555-7777');
+  await tap('.modal [data-action="take-line"]');
+  const real = (await db()).app_settings[0];
+  check('Take the line in Practice mode changes the real line', real.line_name === 'Chaim Practice' && real.line_phone === '+18455557777');
+  check('the top bar shows it', (await page.locator('.line-pill').textContent()).includes('Chaim'));
   check('no JavaScript errors', errors.length === 0, errors.join(' | '));
   console.log(results.join('\n'));
   await browser.close();
