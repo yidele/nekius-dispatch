@@ -2097,7 +2097,7 @@ function messagesPage(){
   const tabs = [['inbox','Inbox', unreadCount()], ['calls','Calls', newVoicemails()], ['post','Post', state.offers.filter(o=>o.status==='waiting').length], ['lists','Lists', 0], ['contacts','Contacts', 0]];
   const view = {inbox: inboxView, calls: callsView, post: postView, lists: listsView, contacts: contactsView}[state.msgTab] || inboxView;
   return `${state.settings.sms_connected && state.practice ? '' : `<div class="row-between" style="margin-bottom:10px;gap:8px;">
-      ${state.settings.sms_connected ? '<span></span>' : `<span class="tag ${testMode() ? 'mash' : 'gray'}">${icon('alert')} ${testMode() ? 'Test mode · nothing is texted' : 'Texting not connected'}</span>`}
+      ${state.settings.sms_connected ? '<span></span>' : `<span class="tag ${testMode() ? 'mash' : 'gray'}">${icon('alert')} ${testMode() ? 'Texts: test mode · no texts are sent' : 'Texts: not connected yet'}</span>`}
       ${isEditor() && !state.practice ? `<button class="btn btn-outline btn-sm btn-auto" data-action="practice-start">Practice mode</button>` : ''}</div>`}
     <div class="tabs">${tabs.map(([k,l,n])=>`<div class="tab ${state.msgTab===k?'active':''}" data-action="msg-tab" data-tab="${k}">${l}${n?`<span class="count">${n}</span>`:''}</div>`).join('')}</div>
     ${view()}`;
