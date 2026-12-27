@@ -396,6 +396,8 @@ label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margi
 .practice-bar span{flex:1;min-width:150px;}
 .practice-bar .btn{background:rgba(255,255,255,.18);color:#fff;border:none;}
 .practice-bar .btn:hover{background:rgba(255,255,255,.3);}
+.line-card{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);padding:12px 14px;margin-bottom:12px;}
+.nav-item svg{width:19px;height:19px;}
 .line-pill{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:var(--surface);color:var(--primary-dark);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;}
 .line-pill svg{width:14px;height:14px;}
 .tel-link{color:var(--primary);text-decoration:underline;cursor:pointer;}
@@ -494,6 +496,7 @@ const state = {
   expanded: {},           // finished requests opened from their one-line view
   volSort: 'rotation', volDays: [],
   navStack: [],           // where to go back to from a profile page
+  callTab: 'calls', callSearch: '',
   weekly: {kind:'driver', offset:0},
   contacts: [], lists: [], messages: [], posts: [], postNumbers: [], offers: [],
   calls: [], voiceReady: false,   // the Kvisa phone line
@@ -877,7 +880,7 @@ function layout(innerHtml){
     </div></div>`;
   }
   if(state.loading){ return `<div class="header"><span class="title">Kvisa Dispatch</span></div><div class="main"><div class="empty">Loading…</div></div>`; }
-  const titles = {dashboard:'Dashboard',dispatch:'Dispatch',clients:'Clients',volunteers:'Volunteers',drivers:'Drivers',history:'Request History',recurring:'Recurring Requests',messages:'Messages',weekly:'Top this week',settings:'Settings',client:'Client Details',volunteer:'Volunteer Details',driver:'Driver Details'};
+  const titles = {dashboard:'Dashboard',dispatch:'Dispatch',clients:'Clients',volunteers:'Volunteers',drivers:'Drivers',history:'Request History',recurring:'Recurring Requests',messages:'Messages',calls:'Calls',weekly:'Top this week',settings:'Settings',client:'Client Details',volunteer:'Volunteer Details',driver:'Driver Details'};
   // the round + button hides while a filter panel is open so it can't cover the panel's buttons
   const fab = state.filterOpen[state.route] ? null
     : {clients:'addClient', volunteers:'addVolunteer', drivers:'addDriver', recurring: isEditor() ? 'recurringForm' : null}[state.route];
@@ -910,6 +913,7 @@ function navPanel(){
     ['dashboard','Dashboard','dash'], ['dispatch','Dispatch','dispatch'],
     // texting stays editor-only until a texting company is connected
     ...(isEditor() || state.settings.sms_connected ? [['messages','Messages','chat', unreadCount()]] : []),
+    ['calls','Calls','phone', newVoicemails()],
     ['clients','Clients','client'],
     ['volunteers','Volunteers','volunteer'], ['drivers','Drivers','driver'], ['recurring','Recurring Requests','repeat'], ['history','Request History','history'],
   ];
@@ -2094,8 +2098,8 @@ async function saveContact(){
 
 /* ---------- Messages pages ---------- */
 function messagesPage(){
-  const tabs = [['inbox','Inbox', unreadCount()], ['calls','Calls', newVoicemails()], ['post','Post', state.offers.filter(o=>o.status==='waiting').length], ['lists','Lists', 0], ['contacts','Contacts', 0]];
-  const view = {inbox: inboxView, calls: callsView, post: postView, lists: listsView, contacts: contactsView}[state.msgTab] || inboxView;
+  const tabs = [['inbox','Inbox', unreadCount()], ['post','Post', state.offers.filter(o=>o.status==='waiting').length], ['lists','Lists', 0], ['contacts','Contacts', 0]];
+  const view = {inbox: inboxView, post: postView, lists: listsView, contacts: contactsView}[state.msgTab] || inboxView;
   return `${state.settings.sms_connected && state.practice ? '' : `<div class="row-between" style="margin-bottom:10px;gap:8px;">
       ${state.settings.sms_connected ? '<span></span>' : `<span class="tag ${testMode() ? 'mash' : 'gray'}">${icon('alert')} ${testMode() ? 'Texts: test mode · no texts are sent' : 'Texts: not connected yet'}</span>`}
       ${isEditor() && !state.practice ? `<button class="btn btn-outline btn-sm btn-auto" data-action="practice-start">Practice mode</button>` : ''}</div>`}
@@ -2347,7 +2351,7 @@ function contactFormModal(){
       <button class="btn btn-primary" data-action="save-contact">Save</button></div>`;
 }
 
-const routes = { weekly: weeklyPage, messages: messagesPage, dashboard, dispatch, clients, volunteers, drivers, recurring, history: historyPage, settings, client: clientDetail, volunteer: volunteerDetail, driver: driverDetail };
+const routes = { weekly: weeklyPage, messages: messagesPage, calls: callsPage, dashboard, dispatch, clients, volunteers, drivers, recurring, history: historyPage, settings, client: clientDetail, volunteer: volunteerDetail, driver: driverDetail };
 
 /* ============================= Modals ============================= */
 function modalHtml(){
@@ -2768,6 +2772,7 @@ function initEvents(){
         if(state.profile) state.profile.phone = data.line_phone;
         state.modal = null; showToast(`Kvisa calls now ring ${data.line_name}`); break;
       }
+      case 'call-tab': state.callTab = actionEl.getAttribute('data-tab'); render(); break;
       case 'call-out': await callOut(actionEl.getAttribute('data-phone')); break;
       case 'save-my-phone': {
         const {data, error} = await realSb.rpc('set_my_phone', {p_phone: state.draft.phone});
@@ -3275,20 +3280,48 @@ function renderTimeline(msgs, calls){
   flush();
   return out;
 }
-function callsView(){
-  const list = state.calls.slice(0, 200);
-  return `<div class="row-between" style="margin-bottom:10px;gap:8px;">
-      <span class="sub">${state.voiceReady ? `Calls ring: <b>${esc(state.settings.line_name||'nobody')}</b>` : 'The Kvisa line is not connected to the app yet'}</span>
-      <button class="btn btn-outline btn-sm btn-auto" data-action="open-take-line">${icon('phone')} Take the line</button></div>
-    ${list.length ? `<div class="conv-list-box">${list.map(c=>{
-      const who = whoIs(c.phone), l = callLabel(c);
-      return `<div class="conv-row ${c.status==='voicemail' && !c.heard_at ? 'unread' : ''}" data-action="open-thread" data-phone="${c.phone}">
-        <div class="conv-avatar call-ic ${l.cls}">${icon(l.ic)}</div>
-        <div class="conv-main"><div class="conv-top"><b>${esc(who?.name || fmtPhone(c.phone))}</b><span class="conv-time">${fmtMsgTime(c.created_at)}</span></div>
-          <div class="conv-snip">${l.text}</div></div>
-        ${c.voicemail_sid ? `<button class="btn btn-outline btn-sm btn-auto" data-action="play-vm" data-id="${c.id}">▶</button>` : ''}
-        ${state.voiceReady && !state.practice ? `<button class="icon-btn call-btn" data-action="call-out" data-phone="${c.phone}" aria-label="Call back">${icon('phone')}</button>` : ''}
-      </div>`; }).join('')}</div>` : `<div class="empty">${icon('phone')}<div>No calls yet</div></div>`}`;
+// The Calls page (side menu): call history, voicemails and everyone's numbers, for every dispatcher
+function callButton(phone){
+  return state.voiceReady && !state.practice
+    ? `<button class="icon-btn call-btn" data-action="call-out" data-phone="${esc(phone)}" aria-label="Call">${icon('phone')}</button>`
+    : `<a class="icon-btn call-btn" href="tel:${esc(phone)}" aria-label="Call">${icon('phone')}</a>`;
+}
+// tapping a row opens the person's profile (or, for editors, the conversation in Messages)
+function personRowAttrs(who, phone){
+  if(who && ['driver','volunteer','client'].includes(who.kind)) return `data-nav="${who.kind}" data-id="${who.id}"`;
+  return isEditor() ? `data-action="open-thread" data-phone="${esc(phone)}"` : '';
+}
+function callRow(c){
+  const who = whoIs(c.phone), l = callLabel(c);
+  return `<div class="conv-row ${c.status==='voicemail' && !c.heard_at ? 'unread' : ''}" ${personRowAttrs(who, c.phone)}>
+    <div class="conv-avatar call-ic ${l.cls}">${icon(l.ic)}</div>
+    <div class="conv-main"><div class="conv-top"><b>${esc(who?.name || fmtPhone(c.phone))}</b><span class="conv-time">${fmtMsgTime(c.created_at, true)}</span></div>
+      <div class="conv-snip">${l.text}</div></div>
+    ${c.voicemail_sid ? `<button class="btn btn-outline btn-sm btn-auto" data-action="play-vm" data-id="${c.id}">▶</button>` : ''}
+    ${callButton(c.phone)}
+  </div>`;
+}
+function callsPage(){
+  const tab = state.callTab || 'calls';
+  const tabs = [['calls','Calls', 0], ['voicemails','Voicemails', newVoicemails()], ['contacts','Contacts', 0]];
+  let body;
+  if(tab === 'contacts'){
+    const q = (state.callSearch||'').trim().toLowerCase(), digits = q.replace(/\D/g,'');
+    const people = everyone().filter(p=> !q || p.name.toLowerCase().includes(q) || (digits.length>=3 && p.phone.includes(digits))).sort((a,b)=>a.name.localeCompare(b.name));
+    body = `<div class="toolbar"><div class="search-box">${icon('search')}<input placeholder="Search" value="${esc(state.callSearch||'')}" data-live="callSearch"></div></div>
+      ${people.length ? `<div class="conv-list-box">${people.map(p=>`<div class="conv-row" ${personRowAttrs(p, p.phone)}>${avatarFor(p)}
+        <div class="conv-main"><b>${esc(p.name)}</b><div class="conv-snip">${kindLabel(p.kind)} · ${esc(fmtPhone(p.phone))}</div></div>${callButton(p.phone)}</div>`).join('')}</div>`
+        : `<div class="empty">&mdash;</div>`}`;
+  } else {
+    const list = (tab === 'voicemails' ? state.calls.filter(c=>c.voicemail_sid) : state.calls).slice(0, 300);
+    body = list.length ? `<div class="conv-list-box">${list.map(callRow).join('')}</div>`
+      : `<div class="empty">${icon(tab === 'voicemails' ? 'chat' : 'phone')}<div>${tab === 'voicemails' ? 'No voicemails' : 'No calls yet'}</div></div>`;
+  }
+  return `<div class="line-card">
+      <div class="conv-main"><div class="sub">Calls ring</div><b>${esc(state.settings.line_name||'Nobody')}</b>${state.settings.line_phone ? ` <span class="sub">· ${esc(fmtPhone(state.settings.line_phone))}</span>` : ''}</div>
+      <button class="btn btn-primary btn-sm btn-auto" data-action="open-take-line">${icon('phone')} Take the line</button></div>
+    <div class="tabs">${tabs.map(([k,l,n])=>`<div class="tab ${tab===k?'active':''}" data-action="call-tab" data-tab="${k}">${l}${n?`<span class="count">${n}</span>`:''}</div>`).join('')}</div>
+    ${body}`;
 }
 function takeLineModal(){
   const d = state.draft;

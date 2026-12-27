@@ -61,17 +61,25 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
   check('taking the line saves the name and number', s.line_name === 'Yidel K' && s.line_phone === '+18455559999');
   check('the top bar shows the new name', (await page.locator('.line-pill').textContent()).includes('Yidel'));
 
-  // Calls tab and voicemail
-  await nav('messages');
-  check('Calls tab counts the new voicemail', (await page.locator('.tab[data-tab="calls"] .count').textContent()) === '1');
-  await tap('.tab[data-tab="calls"]');
+  // the Calls page in the side menu: Calls, Voicemails, Contacts
+  check('the menu has Calls right after Messages, counting the new voicemail', await page.evaluate(() => {
+    const items = [...document.querySelectorAll('.drawer-nav .nav-item')].map(x => x.getAttribute('data-nav'));
+    return items.indexOf('calls') === items.indexOf('messages') + 1;
+  }) && (await page.locator('.nav-item[data-nav="calls"] .nav-count').first().textContent()) === '1');
+  await nav('calls');
+  check('the Calls page shows who gets calls', await page.locator('.line-card', { hasText: 'Yidel K' }).count() === 1);
   check('calls are listed: answered, voicemail, missed', await page.locator('.conv-row', { hasText: 'answered by Abraham' }).count() === 1
     && await page.locator('.conv-row', { hasText: 'Voicemail · 0:24' }).count() === 1 && await page.locator('.conv-row', { hasText: 'Missed call' }).count() === 1);
+  await tap('.tab[data-tab="voicemails"]');
+  check('Voicemails tab lists only voicemails', await page.locator('.conv-row').count() === 1 && (await page.locator('.tab[data-tab="voicemails"] .count').textContent()) === '1');
   await tap('.conv-row:has-text("Voicemail") [data-action="play-vm"]');
   await page.waitForTimeout(300);
   check('playing a voicemail loads it with your login and marks it heard', voiceCalls.some(c => c.step === 'audio') && (await page.evaluate(() => window.__played)) === 1 && !!(await db()).calls.find(c => c.id === 2).heard_at);
-  check('the voicemail count goes away', await page.locator('.tab[data-tab="calls"] .count').count() === 0);
-  await tap('.conv-row:has-text("Suri Friedman")');
+  check('the voicemail count goes away', await page.locator('.tab[data-tab="voicemails"] .count').count() === 0);
+  await tap('.tab[data-tab="contacts"]');
+  await page.fill('[data-live="callSearch"]', 'Suri');
+  check('Contacts lists people with a call button', await page.locator('.conv-row', { hasText: 'Suri Friedman' }).locator('[data-action="call-out"]').count() === 1);
+  await nav('messages'); await tap('.tab[data-tab="contacts"]'); await page.fill('[data-live="msgContactSearch"]', 'Suri'); await tap('.conv-row:has-text("Suri Friedman")');
   check('a person\'s conversation shows their calls', await page.locator('.call-chip', { hasText: 'answered by Abraham' }).count() === 1);
   // in Practice mode, taking the line still really changes who gets calls
   await nav('messages');
