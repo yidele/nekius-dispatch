@@ -55,7 +55,16 @@ const FAKE_SDK = `window.Twilio = { Device: class {
 
   // dial from the keypad: the call screen opens right away, no call to your own phone
   await nav('calls'); await tap('.tab[data-tab="keypad"]');
-  await page.fill('.dial-display', '845-555-0201');
+  for (const k of '787') await tap(`.dial-key[data-key="${k}"]`);   // S-U-R(i) on the keys
+  check('typing letters on the keys suggests a contact by name', await page.locator('.dial-sugg', { hasText: 'Suri Friedman' }).count() === 1);
+  await page.fill('.dial-display', '5550');
+  check('typing part of a number suggests contacts with that number', await page.locator('.dial-sugg').count() === 2);
+  await page.fill('.dial-display', '5534');   // K-L-E-I(n)
+  await page.waitForTimeout(100);
+  check('any word of the name works (last name)', await page.locator('.dial-sugg', { hasText: 'Moshe Klein' }).count() === 1);
+  await page.fill('.dial-display', '78');
+  await tap('.dial-sugg:has-text("Suri")');
+  check('tapping a suggestion fills in the number', (await page.locator('.dial-display').inputValue()) === '(845) 555-0201');
   await tap('.dial-call');
   await page.waitForTimeout(200);
   check('pressing Call opens the call screen in the app', await page.locator('.call-screen').count() === 1);
@@ -92,19 +101,33 @@ const FAKE_SDK = `window.Twilio = { Device: class {
 
   // add a second person by name, then merge
   await tap('[data-panel="add"]');
-  await page.fill('.call-add-input', 'Moshe');
-  await tap('.call-add-row:has-text("Moshe Klein")');
+  check('Add call opens a keypad, with a Contacts tab', await page.locator('.call-screen .dial-grid').count() === 1 && await page.locator('[data-action="call-add-mode"][data-mode="contacts"]').count() === 1);
+  for (const k of '6674') await tap(`.call-screen .dial-key[data-key="${k}"]`);   // M-O-S-H
+  await tap('.call-screen .dial-sugg:has-text("Moshe Klein")');
+  await tap('.call-screen .dial-call');
   check('Add call dials the second person', voice.some(v => v.step === 'add' && v.body.to === '8455550301'));
   await page.waitForTimeout(3300);
   check('both people show, the first on hold', await page.locator('.call-person').count() === 2 && await page.locator('.call-person', { hasText: 'On hold' }).count() === 1);
   await page.evaluate(() => { const c = window.__db.calls.find(c => c.id === 51); c.status = 'answered'; c.answered_at = new Date().toISOString(); });
   await page.waitForTimeout(3300);
-  check('Swap and Merge appear', await page.locator('[data-action="call-swap"]').count() === 1 && await page.locator('[data-action="call-merge"]').count() === 1);
+  check('Merge and Swap are with the other buttons; no Hold/Resume on the people', await page.locator('.call-grid [data-action="call-swap"]').count() === 1 && await page.locator('.call-grid [data-action="call-merge"]').count() === 1 && await page.locator('.call-person button', { hasText: /Hold|Resume/ }).count() === 0);
+  let n0 = voice.length;
+  await tap('[data-action="call-swap"]');
+  const sw = voice.slice(n0).filter(v => v.step === 'hold');
+  check('Swap: the one on hold comes back and the other goes on hold by itself', sw.some(v => v.body.row === 50 && v.body.hold === false) && sw.some(v => v.body.row === 51 && v.body.hold === true));
+  await page.evaluate(() => { const d = window.__db.calls; d.find(c => c.id === 50).on_hold = false; d.find(c => c.id === 51).on_hold = true; });
+  n0 = voice.length;
+  await tap('.call-person:has-text("Moshe")');
+  const fo = voice.slice(n0).filter(v => v.step === 'hold');
+  check('tapping a person talks to them, the other goes on hold', fo.some(v => v.body.row === 51 && v.body.hold === false) && fo.some(v => v.body.row === 50 && v.body.hold === true));
+  await page.evaluate(() => { const d = window.__db.calls; d.find(c => c.id === 50).on_hold = true; d.find(c => c.id === 51).on_hold = false; });
+  await page.waitForTimeout(3300);
   await tap('[data-action="call-merge"]');
   await page.waitForTimeout(3300);
   check('Merge puts everyone together', voice.some(v => v.step === 'merge') && await page.locator('.call-person', { hasText: 'On hold' }).count() === 0);
   await tap('.call-person:has-text("Moshe") [data-action="call-drop"]');
   check('one person can be dropped from the call', voice.some(v => v.step === 'drop' && v.body.row === 51));
+  check('and they leave the screen right away; back to a normal call', await page.locator('.call-person').count() === 0 && (await page.locator('.call-name').textContent()) === 'Suri Friedman');
 
   // use the app during the call, text the person, come back
   await tap('[data-action="call-minimize"]');

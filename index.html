@@ -400,6 +400,7 @@ label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margi
 .keypad{max-width:320px;margin:6px auto 0;text-align:center;}
 .dial-display{width:100%;border:none;background:transparent;text-align:center;font-size:30px;font-weight:600;letter-spacing:1px;color:var(--ink);padding:8px 0;outline:none;}
 .dial-who{font-size:14px;color:var(--primary-dark);min-height:20px;margin-bottom:10px;}
+.keypad .dial-who:has(.dial-sugg){min-height:0;}
 .dial-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 22px;justify-items:center;}
 .dial-key{width:74px;height:74px;border-radius:50%;border:none;background:var(--surface-2);font-size:28px;font-weight:500;color:var(--ink);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;}
 .dial-key small{font-size:10px;letter-spacing:2px;color:var(--ink-soft);margin-top:3px;font-weight:600;}
@@ -491,7 +492,28 @@ body.on-call{overflow:hidden;}
 .call-pad .dial-key{background:rgba(255,255,255,.14);color:#fff;}
 .call-digits{font-size:26px;letter-spacing:3px;margin-top:auto;min-height:34px;}
 .call-hide{background:none;border:none;color:#fff;opacity:.8;font-size:15px;margin-top:14px;cursor:pointer;}
-.call-add{width:100%;max-width:360px;margin-top:24px;display:flex;flex-direction:column;gap:8px;}
+.call-add{width:100%;max-width:360px;margin-top:8px;display:flex;flex-direction:column;gap:8px;flex-shrink:0;}
+.call-onwith{font-size:14px;opacity:.8;margin-top:10px;}
+.call-add-tabs{display:flex;background:rgba(255,255,255,.12);border-radius:10px;padding:3px;}
+.call-add-tabs button{flex:1;border:none;background:none;color:#fff;padding:8px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;}
+.call-add-tabs button.on{background:#fff;color:#17332c;}
+.call-add-list{display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:52vh;}
+.call-screen .keypad{margin-top:4px;}
+.call-screen .dial-display{color:#fff;}
+.call-screen .dial-display::placeholder{color:rgba(255,255,255,.5);}
+.call-screen .dial-who{color:#fff;}
+.call-screen .dial-key{background:rgba(255,255,255,.14);color:#fff;}
+.call-screen .dial-key small{color:rgba(255,255,255,.7);}
+.call-screen .dial-back{color:#fff;}
+.call-screen .dial-sugg{background:rgba(255,255,255,.12);color:#fff;}
+.dial-sugg{display:block;width:100%;border:none;background:var(--surface-2);border-radius:10px;padding:8px 12px;margin:0 0 6px;font-size:14px;cursor:pointer;text-align:left;color:var(--ink);}
+.dial-sugg span{color:var(--ink-soft);}
+.call-screen .dial-sugg span{color:rgba(255,255,255,.7);}
+.call-person{cursor:pointer;}
+.call-person.talking{background:rgba(255,255,255,.2);}
+.call-person.held{opacity:.75;}
+.call-drop{width:40px;height:40px;border-radius:50%;border:none;background:#e5484d;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
+.call-drop svg{width:18px;height:18px;transform:rotate(135deg);}
 .call-add-input{width:100%;padding:13px 14px;border-radius:12px;border:none;font-size:17px;}
 .call-add-row{display:flex;justify-content:space-between;background:rgba(255,255,255,.12);border:none;color:#fff;border-radius:12px;padding:12px 14px;font-size:15px;cursor:pointer;text-align:left;}
 .call-add-row span{opacity:.75;}
@@ -2830,6 +2852,7 @@ function initEvents(){
         state.modal = null; showToast(`Kvisa calls now ring ${data.line_name}`); break;
       }
       case 'dial-key': state.dial = ((state.dial||'') + actionEl.getAttribute('data-key')).slice(0, 20); render(); break;
+      case 'dial-pick': state.dial = fmtPhone(actionEl.getAttribute('data-phone')); render(); break;
       case 'dial-back': state.dial = (state.dial||'').slice(0, -1); render(); break;
       case 'dial-call': {
         const d = (state.dial||'').replace(/\D/g,'');
@@ -3347,6 +3370,37 @@ function renderTimeline(msgs, calls){
   flush();
   return out;
 }
+// like a phone keypad: as digits are typed, show contacts whose number contains them, or whose name is spelled
+// by them on the keys (2=ABC … 9=WXYZ), from the start of any word in the name
+const T9 = {a:2,b:2,c:2,d:3,e:3,f:3,g:4,h:4,i:4,j:5,k:5,l:5,m:6,n:6,o:6,p:7,q:7,r:7,s:7,t:8,u:8,v:8,w:9,x:9,y:9,z:9};
+const t9 = w => [...w.toLowerCase()].map(ch => T9[ch] || '').join('');
+function dialSuggestions(value, limit = 3){
+  const d = String(value || '').replace(/\D/g, '');
+  if(d.length < 2) return [];
+  const out = [];
+  for(const p of everyone()){
+    const words = p.name.split(/\s+/).filter(Boolean);
+    const byName = words.some((w, i) => t9(words.slice(i).join('')).startsWith(d));
+    const byNumber = p.phone.includes(d);
+    if(byName || byNumber) out.push({...p, rank: (p.phone.startsWith(d) ? 0 : byName ? 1 : 2)});
+  }
+  return out.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name)).slice(0, limit);
+}
+function keypadHtml(o){
+  const value = o.value || '', digits = value.replace(/\D/g, '');
+  const who = digits.length >= 10 ? whoIs(digits.slice(-10)) : null;
+  const sugg = who ? [] : dialSuggestions(value);
+  const keys = [['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']];
+  return `<div class="keypad">
+    <input class="dial-display" type="tel" inputmode="tel" autocomplete="off" placeholder="Enter a number" value="${esc(value)}" data-live="${o.live}">
+    <div class="dial-who">${who ? `${esc(who.name)} · ${kindLabel(who.kind)}`
+      : sugg.map(p => `<button class="dial-sugg" data-action="${o.pick}" data-phone="${esc(p.phone)}"><b>${esc(p.name)}</b> <span>${esc(fmtPhone(p.phone))}</span></button>`).join('') || '&nbsp;'}</div>
+    <div class="dial-grid">${keys.map(([k,l]) => `<button class="dial-key" data-action="${o.key}" data-key="${k}">${k}<small>${l || '&nbsp;'}</small></button>`).join('')}</div>
+    <div class="dial-actions"><span></span>
+      <button class="dial-call" data-action="${o.call}" aria-label="Call" ${digits.length >= 10 ? '' : 'disabled'}>${icon('phone')}</button>
+      ${value ? `<button class="dial-back" data-action="${o.back}" aria-label="Delete">⌫</button>` : '<span></span>'}</div>
+  </div>`;
+}
 // The Calls page (side menu): call history, voicemails and everyone's numbers, for every dispatcher
 function callButton(phone){
   return state.voiceReady && !state.practice
@@ -3374,16 +3428,7 @@ function callsPage(){
   const tabs = [['calls','Calls', 0], ['voicemails','Voicemails', newVoicemails()], ['contacts','Contacts', 0], ['keypad','Keypad', 0]];
   let body;
   if(tab === 'keypad'){
-    const digits = (state.dial||'').replace(/\D/g,''), who = digits.length >= 10 ? whoIs(digits.slice(-10)) : null;
-    const keys = [['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']];
-    body = `<div class="keypad">
-      <input class="dial-display" type="tel" inputmode="tel" autocomplete="off" placeholder="Enter a number" value="${esc(state.dial||'')}" data-live="dial">
-      <div class="dial-who">${who ? `${esc(who.name)} · ${kindLabel(who.kind)}` : '&nbsp;'}</div>
-      <div class="dial-grid">${keys.map(([k,l])=>`<button class="dial-key" data-action="dial-key" data-key="${k}">${k}<small>${l||'&nbsp;'}</small></button>`).join('')}</div>
-      <div class="dial-actions"><span></span>
-        <button class="dial-call" data-action="dial-call" aria-label="Call" ${digits.length >= 10 ? '' : 'disabled'}>${icon('phone')}</button>
-        ${state.dial ? `<button class="dial-back" data-action="dial-back" aria-label="Delete">⌫</button>` : '<span></span>'}</div>
-    </div>`;
+    body = keypadHtml({value: state.dial, live: 'dial', key: 'dial-key', back: 'dial-back', call: 'dial-call', pick: 'dial-pick'});
   } else if(tab === 'contacts'){
     const q = (state.callSearch||'').trim().toLowerCase(), digits = q.replace(/\D/g,'');
     const people = everyone().filter(p=> !q || p.name.toLowerCase().includes(q) || (digits.length>=3 && p.phone.includes(digits))).sort((a,b)=>a.name.localeCompare(b.name));
@@ -3470,6 +3515,7 @@ const ICON_MIC = SV('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5
 const ICON_MIC_OFF = SV('<path d="M2 2l20 20"/><path d="M9 9v1a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.7-1.3"/><path d="M19 10a7 7 0 0 1-1.2 3.9M5 10a7 7 0 0 0 11.3 5.5M12 17v5"/>');
 const ICON_PAD = SV('<circle cx="6" cy="5" r="1.3"/><circle cx="12" cy="5" r="1.3"/><circle cx="18" cy="5" r="1.3"/><circle cx="6" cy="11" r="1.3"/><circle cx="12" cy="11" r="1.3"/><circle cx="18" cy="11" r="1.3"/><circle cx="6" cy="17" r="1.3"/><circle cx="12" cy="17" r="1.3"/><circle cx="18" cy="17" r="1.3"/>');
 const ICON_SPEAKER = SV('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>');
+const ICON_SWAP = SV('<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/>');
 const ICON_PLUS = SV('<path d="M12 5v14M5 12h14"/>');
 const ICON_PAUSE = SV('<path d="M9 5v14M15 5v14"/>');
 const ICON_MERGE = SV('<path d="M7 4v5a5 5 0 0 0 5 5 5 5 0 0 1 5 5v1M17 4v5a5 5 0 0 1-3 4.6"/>');
@@ -3536,10 +3582,14 @@ function callBar(){
 }
 function callScreen(){
   const c = state.call; if(!c || c.minimized) return '';
-  const people = callPeople(), live = people.filter(p => !p.ended_at), many = people.length > 1;
+  // people who hung up or were ended leave the screen right away
+  const live = callPeople().filter(p => !p.ended_at), many = live.length > 1;
   const held = live.filter(p => p.on_hold), talking = live.filter(p => !p.on_hold);
-  const main = people.length === 0 ? (c.conf ? 'Calling…' : 'Connecting…') : !many ? personStatus(people[0]) : `${live.length} on the call`;
-  const btn = (action, ic, label, on = false, off = false) => `<button class="call-btn-r ${on ? 'on' : ''}" data-action="${action}" ${off ? 'disabled' : ''}><span class="call-btn-ic">${ic}</span><span>${label}</span></button>`;
+  const solo = live.length === 1 ? live[0] : null;
+  const soloName = solo ? (whoIs(solo.phone)?.name || fmtPhone(solo.phone)) : c.name;
+  const soloPhone = solo ? solo.phone : c.to;
+  const main = live.length === 0 ? (callPeople().length ? 'Ending…' : c.conf ? 'Calling…' : 'Connecting…') : !many ? personStatus(solo) : `${live.length} on the call`;
+  const btn = (action, ic, label, on = false, off = false, extra = '') => `<button class="call-btn-r ${on ? 'on' : ''}" data-action="${action}" ${extra} ${off ? 'disabled' : ''}><span class="call-btn-ic">${ic}</span><span>${label}</span></button>`;
   let middle;
   if(c.panel === 'pad'){
     const keys = ['1','2','3','4','5','6','7','8','9','*','0','#'];
@@ -3547,37 +3597,47 @@ function callScreen(){
       <div class="dial-grid call-pad">${keys.map(k => `<button class="dial-key" data-action="call-dtmf" data-key="${k}">${k}</button>`).join('')}</div>
       <button class="call-hide" data-action="call-panel" data-panel="">Hide keypad</button>`;
   } else if(c.panel === 'add'){
-    const q = (c.addQ || '').trim().toLowerCase(), digits = q.replace(/\D/g, '');
-    const matches = q ? everyone().filter(p => p.name.toLowerCase().includes(q) || (digits.length >= 3 && p.phone.includes(digits))).slice(0, 6) : [];
+    const mode = c.addMode || 'keypad';
+    let inner;
+    if(mode === 'keypad') inner = keypadHtml({value: c.addDial, live: 'call.addDial', key: 'call-add-key', back: 'call-add-back', call: 'call-add-dial', pick: 'call-add-pick'});
+    else {
+      const q = (c.addQ || '').trim().toLowerCase(), digits = q.replace(/\D/g, '');
+      const list = everyone().filter(p => !q || p.name.toLowerCase().includes(q) || (digits.length >= 3 && p.phone.includes(digits))).sort((a,b) => a.name.localeCompare(b.name)).slice(0, 60);
+      inner = `<input class="call-add-input" type="text" inputmode="search" placeholder="Search" value="${esc(c.addQ || '')}" data-live="call.addQ">
+        <div class="call-add-list">${list.map(p => `<button class="call-add-row" data-action="call-add-go" data-phone="${esc(p.phone)}"><b>${esc(p.name)}</b><span>${esc(fmtPhone(p.phone))}</span></button>`).join('')}</div>`;
+    }
     middle = `<div class="call-add">
-      <input class="call-add-input" type="text" inputmode="search" placeholder="Name or number" value="${esc(c.addQ || '')}" data-live="call.addQ">
-      ${matches.map(p => `<button class="call-add-row" data-action="call-add-go" data-phone="${esc(p.phone)}"><b>${esc(p.name)}</b><span>${esc(fmtPhone(p.phone))}</span></button>`).join('')}
-      ${digits.length >= 10 ? `<button class="btn btn-primary" data-action="call-add-go" data-phone="${digits.slice(-10)}">${icon('phone')} Call ${esc(fmtPhone(digits.slice(-10)))}</button>` : ''}
+      <div class="call-add-tabs"><button class="${mode === 'keypad' ? 'on' : ''}" data-action="call-add-mode" data-mode="keypad">Keypad</button><button class="${mode === 'contacts' ? 'on' : ''}" data-action="call-add-mode" data-mode="contacts">Contacts</button></div>
+      ${inner}
       <button class="call-hide" data-action="call-panel" data-panel="">Cancel</button></div>`;
   } else {
-    const anyHeld = held.length > 0;
+    const canTalk = talking.some(p => p.answered_at);
     middle = `<div class="call-grid">
       ${btn('call-mute', c.muted ? ICON_MIC_OFF : ICON_MIC, 'Mute', c.muted)}
-      ${btn('call-panel" data-panel="pad', ICON_PAD, 'Keypad', false, !talking.some(p => p.answered_at))}
+      ${btn('call-panel', ICON_PAD, 'Keypad', false, !canTalk, 'data-panel="pad"')}
       ${btn('call-speaker', ICON_SPEAKER, 'Speaker', c.speaker)}
-      ${btn('call-panel" data-panel="add', ICON_PLUS, 'Add call', false, !c.conf)}
-      ${many && anyHeld && talking.length ? btn('call-merge', ICON_MERGE, 'Merge') : btn('call-hold', ICON_PAUSE, anyHeld ? 'Resume' : 'Hold', anyHeld, !live.length)}
+      ${btn('call-panel', ICON_PLUS, 'Add call', false, !c.conf, 'data-panel="add"')}
+      ${btn('call-hold', ICON_PAUSE, 'Hold', !many && held.length > 0, !live.length || (many && !talking.length))}
       ${btn('call-message', icon('chat'), 'Message', false, !(isEditor() || state.settings.sms_connected))}
+      ${many ? btn('call-merge', ICON_MERGE, 'Merge', false, held.length === 0) + btn('call-swap', ICON_SWAP, 'Swap', false, live.length !== 2) : ''}
     </div>`;
   }
+  // adding a call: the keypad takes the screen, with a small line for the call you're on
+  if(c.panel === 'add') return `<div class="call-screen">
+    <div class="call-onwith">${esc(many ? `${live.length} on the call` : soloName)} · ${main}</div>
+    ${middle}
+  </div>`;
   return `<div class="call-screen">
     <button class="call-min" data-action="call-minimize" aria-label="Use the app">⌄ <span>App</span></button>
-    <div class="call-top">
-      ${many ? '' : `<div class="call-avatar">${esc(initials(c.name))}</div>`}
-      <div class="call-name">${esc(many ? 'Conference' : c.name)}</div>
-      ${many ? '' : `<div class="call-number">${whoIs(c.to) ? esc(fmtPhone(c.to)) : ''}</div>`}
-      <div class="call-status">${main}</div>
-    </div>
-    ${many ? `<div class="call-people">${people.map(p => `<div class="call-person ${p.ended_at ? 'gone' : ''}">
+    ${many ? `<div class="call-people">${live.map(p => `<div class="call-person ${p.on_hold ? 'held' : 'talking'}" data-action="call-focus" data-id="${p.id}">
         <div><b>${esc(whoIs(p.phone)?.name || fmtPhone(p.phone))}</b><div class="sub">${personStatus(p)}</div></div>
-        ${p.ended_at ? '' : `${held.length && talking.length > 1 || live.length > 1 ? `<button class="btn btn-outline btn-sm btn-auto" data-action="call-hold-one" data-id="${p.id}">${p.on_hold ? 'Resume' : 'Hold'}</button>` : ''}
-          <button class="btn btn-sm btn-auto call-drop" data-action="call-drop" data-id="${p.id}">End</button>`}</div>`).join('')}</div>` : ''}
-    ${many && held.length && talking.length ? `<button class="btn btn-outline call-swap" data-action="call-swap">⇅ Swap</button>` : ''}
+        <button class="call-drop" data-action="call-drop" data-id="${p.id}" aria-label="End this call">${icon('phone')}</button></div>`).join('')}</div>`
+    : `<div class="call-top">
+      <div class="call-avatar">${esc(initials(soloName))}</div>
+      <div class="call-name">${esc(soloName)}</div>
+      <div class="call-number">${whoIs(soloPhone) ? esc(fmtPhone(soloPhone)) : ''}</div>
+      <div class="call-status">${main}</div>
+    </div>`}
     ${middle}
     <button class="call-end" data-action="call-hangup" aria-label="End call">${icon('phone')}</button>
   </div>`;
@@ -3616,7 +3676,18 @@ async function handleCallAction(action, el){
       } else showToast('On iPhone: open Control Center and tap the sound button to pick the speaker. iPads always use the speaker.');
       break;
     }
-    case 'call-panel': c.panel = el.getAttribute('data-panel') || null; c.addQ = ''; render(); break;
+    case 'call-panel': c.panel = el.getAttribute('data-panel') || null; c.addQ = ''; c.addDial = ''; c.addMode = 'keypad'; render(); break;
+    case 'call-add-mode': c.addMode = el.getAttribute('data-mode'); render(); break;
+    case 'call-add-key': c.addDial = ((c.addDial || '') + el.getAttribute('data-key')).slice(0, 20); render(); break;
+    case 'call-add-back': c.addDial = (c.addDial || '').slice(0, -1); render(); break;
+    case 'call-add-pick': c.addDial = fmtPhone(el.getAttribute('data-phone')); render(); break;
+    case 'call-add-dial': {
+      const d = (c.addDial || '').replace(/\D/g, '');
+      if(d.length < 10){ showToast('Enter the full number'); break; }
+      c.panel = null; c.addDial = ''; render();
+      if(await callControl('add', {to: d.slice(-10)})) showToast(`Calling ${whoIs(d.slice(-10))?.name || fmtPhone(d.slice(-10))}…`);
+      break;
+    }
     case 'call-dtmf': {
       const k = el.getAttribute('data-key'); c.digits = (c.digits || '') + k;
       c._pending = (c._pending || '') + k;
@@ -3632,18 +3703,30 @@ async function handleCallAction(action, el){
       break;
     }
     case 'call-hold': {
-      const live = callPeople().filter(p => !p.ended_at), anyHeld = live.some(p => p.on_hold);
-      for(const p of live) if(!!p.on_hold === anyHeld){ p.on_hold = !anyHeld; await callControl('hold', {row: p.id, hold: !anyHeld}); }
-      render(); break;
-    }
-    case 'call-hold-one': { const p = byId(state.calls, el.getAttribute('data-id')); if(p){ p.on_hold = !p.on_hold; await callControl('hold', {row: p.id, hold: p.on_hold}); render(); } break; }
-    case 'call-merge': { callPeople().forEach(p => p.on_hold = false); await callControl('merge'); render(); break; }
-    case 'call-swap': {
+      // one person: hold / resume. Two or more: hold whoever you're talking to
       const live = callPeople().filter(p => !p.ended_at);
-      for(const p of live){ p.on_hold = !p.on_hold; await callControl('hold', {row: p.id, hold: p.on_hold}); }
-      render(); break;
+      const targets = live.length === 1 ? live : live.filter(p => !p.on_hold);
+      const hold = live.length === 1 ? !live[0].on_hold : true;
+      for(const p of targets){ p.on_hold = hold; render(); await callControl('hold', {row: p.id, hold}); }
+      break;
     }
-    case 'call-drop': { const p = byId(state.calls, el.getAttribute('data-id')); if(p) await callControl('drop', {row: p.id}); break; }
+    case 'call-focus': case 'call-swap': {
+      // talk to one person, everyone else waits on hold (Swap: the one on hold)
+      const live = callPeople().filter(p => !p.ended_at);
+      const pick = action === 'call-focus' ? byId(state.calls, el.getAttribute('data-id')) : live.find(p => p.on_hold);
+      if(!pick || live.length < 2) break;
+      const changes = live.filter(p => (p.id === pick.id) === !!p.on_hold);   // the picked one comes off hold, the rest go on
+      changes.forEach(p => p.on_hold = p.id !== pick.id); render();
+      for(const p of changes) await callControl('hold', {row: p.id, hold: p.on_hold});
+      break;
+    }
+    case 'call-merge': { callPeople().forEach(p => p.on_hold = false); render(); await callControl('merge'); break; }
+    case 'call-drop': {
+      const p = byId(state.calls, el.getAttribute('data-id')); if(!p) break;
+      p.ended_at = new Date().toISOString(); render();   // gone from the screen right away
+      await callControl('drop', {row: p.id});
+      break;
+    }
     case 'call-message': {
       const p = callPeople().find(x => !x.ended_at && !x.on_hold) || {phone: c.to};
       c.minimized = true;
