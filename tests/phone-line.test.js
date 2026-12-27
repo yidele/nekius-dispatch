@@ -75,6 +75,8 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
   await tap('.conv-row:has-text("Voicemail") [data-action="play-vm"]');
   await page.waitForTimeout(300);
   check('playing a voicemail loads it with your login and marks it heard', voiceCalls.some(c => c.step === 'audio') && (await page.evaluate(() => window.__played)) === 1 && !!(await db()).calls.find(c => c.id === 2).heard_at);
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), tap('.conv-row:has-text("Voicemail") [data-action="download-vm"]')]);
+  check('Download saves the voicemail as an audio file', /^Kvisa voicemail - .+\.mp3$/.test(dl.suggestedFilename()), dl.suggestedFilename());
   check('the voicemail count goes away', await page.locator('.tab[data-tab="voicemails"] .count').count() === 0);
   await tap('.tab[data-tab="contacts"]');
   await page.fill('[data-live="callSearch"]', 'Suri');

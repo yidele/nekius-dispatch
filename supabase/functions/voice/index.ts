@@ -43,7 +43,8 @@ const env = {
     return { ok: r.ok, sid: d.sid, message: d.message };
   },
   twilioGet(s: { twilio_account_sid: string }, path: string) {
-    return fetch(`https://api.twilio.com/2010-04-01/Accounts/${s.twilio_account_sid}${path}`, { headers: { Authorization: env.twilioAuth(s) } });
+    // without the Auth Token, try anyway: recordings are open to their link unless the account requires a login for them
+    return fetch(`https://api.twilio.com/2010-04-01/Accounts/${s.twilio_account_sid}${path}`, AUTH_TOKEN ? { headers: { Authorization: env.twilioAuth(s) } } : {});
   },
 };
 

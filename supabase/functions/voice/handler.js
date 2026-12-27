@@ -46,7 +46,7 @@ export async function handle(req, env) {
       const row = await env.getCall({ id: Number(url.searchParams.get('id')) });
       if (!row || !row.voicemail_sid) return json({ error: 'No voicemail' }, 404);
       const audio = await env.twilioGet(settings, `/Recordings/${row.voicemail_sid}.mp3`);
-      if (!audio.ok) return json({ error: 'Could not load the voicemail' }, 502);
+      if (!audio.ok) return json({ error: env.authToken ? 'Could not load the voicemail' : 'Voicemails play once the Twilio Auth Token is saved in Supabase' }, 502);
       return new Response(audio.body, { headers: { 'Content-Type': 'audio/mpeg', ...CORS } });
     }
     const body = await req.json().catch(() => ({}));

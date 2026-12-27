@@ -396,6 +396,7 @@ label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margi
 .practice-bar span{flex:1;min-width:150px;}
 .practice-bar .btn{background:rgba(255,255,255,.18);color:#fff;border:none;}
 .practice-bar .btn:hover{background:rgba(255,255,255,.3);}
+.vm-dl svg{width:16px;height:16px;}
 .line-card{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);padding:12px 14px;margin-bottom:12px;}
 .nav-item svg{width:19px;height:19px;}
 .line-pill{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:var(--surface);color:var(--primary-dark);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;}
@@ -656,6 +657,7 @@ const ICONS = {
   lock:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
 };
 function icon(name){ return ICONS[name] || ''; }
+ICONS.download = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
 const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
 function initials(name){ if(!name) return '?'; return name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase(); }
@@ -2780,6 +2782,7 @@ function initEvents(){
         state.profile.phone = data; const to = state.modal.to; state.modal = null; render(); await callOut(to); break;
       }
       case 'play-vm': await playVoicemail(actionEl.getAttribute('data-id')); break;
+      case 'download-vm': await downloadVoicemail(actionEl.getAttribute('data-id')); break;
       case 'toggle-call-confirm': await updateSettings({call_confirm: !state.settings.call_confirm}); render(); break;
       case 'msg-tab': state.msgTab = actionEl.getAttribute('data-tab'); render(); break;
       case 'open-thread': {
@@ -3269,7 +3272,8 @@ function callLabel(c){
 function callChip(c){
   const l = callLabel(c);
   return `<div class="call-chip ${l.cls}">${icon(l.ic)} <span>${l.text}</span>
-    ${c.voicemail_sid ? `<button class="btn btn-outline btn-sm btn-auto" data-action="play-vm" data-id="${c.id}">▶ Play</button>` : ''}</div>`;
+    ${c.voicemail_sid ? `<button class="btn btn-outline btn-sm btn-auto" data-action="play-vm" data-id="${c.id}">▶ Play</button>
+      <button class="btn btn-outline btn-sm btn-auto vm-dl" data-action="download-vm" data-id="${c.id}" aria-label="Download">${icon('download')}</button>` : ''}</div>`;
 }
 // texts and calls together, in time order
 function renderTimeline(msgs, calls){
@@ -3297,7 +3301,8 @@ function callRow(c){
     <div class="conv-avatar call-ic ${l.cls}">${icon(l.ic)}</div>
     <div class="conv-main"><div class="conv-top"><b>${esc(who?.name || fmtPhone(c.phone))}</b><span class="conv-time">${fmtMsgTime(c.created_at, true)}</span></div>
       <div class="conv-snip">${l.text}</div></div>
-    ${c.voicemail_sid ? `<button class="btn btn-outline btn-sm btn-auto" data-action="play-vm" data-id="${c.id}">▶</button>` : ''}
+    ${c.voicemail_sid ? `<button class="btn btn-outline btn-sm btn-auto" data-action="play-vm" data-id="${c.id}" aria-label="Play">▶</button>
+      <button class="btn btn-outline btn-sm btn-auto vm-dl" data-action="download-vm" data-id="${c.id}" aria-label="Download">${icon('download')}</button>` : ''}
     ${callButton(c.phone)}
   </div>`;
 }
@@ -3349,15 +3354,39 @@ async function callOut(to){
   const d = await r.json().catch(()=>({}));
   showToast(r.ok ? 'Your phone is ringing…' : (d.error || 'Could not place the call'));
 }
+async function voicemailBlob(id){
+  const r = await voiceFetch('audio', {query: `&id=${id}`});
+  if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error || 'Could not load the voicemail');
+  return r.blob();
+}
+async function markHeard(c){
+  if(!c.heard_at){ c.heard_at = new Date().toISOString(); await sb.from('calls').update({heard_at: c.heard_at}).eq('id', c.id); render(); }
+}
 async function playVoicemail(id){
   const c = byId(state.calls, id); if(!c) return;
   showToast('Loading the voicemail…');
   try{
-    const r = await voiceFetch('audio', {query: `&id=${id}`});
-    if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error || 'Could not load the voicemail');
-    const audio = new Audio(URL.createObjectURL(await r.blob()));
+    const audio = new Audio(URL.createObjectURL(await voicemailBlob(id)));
     await audio.play();
-    if(!c.heard_at){ c.heard_at = new Date().toISOString(); await sb.from('calls').update({heard_at: c.heard_at}).eq('id', id); render(); }
+    await markHeard(c);
+  }catch(e){ showToast(e.message); }
+}
+// saves the voicemail as an audio file: phones and iPads open the share sheet ("Save to Files"), computers download it
+async function downloadVoicemail(id){
+  const c = byId(state.calls, id); if(!c) return;
+  showToast('Loading the voicemail…');
+  try{
+    const blob = await voicemailBlob(id);
+    const who = (whoIs(c.phone)?.name || fmtPhone(c.phone)).replace(/[^\w\s()-]/g,'').trim();
+    const d = new Date(c.created_at), stamp = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}.${String(d.getMinutes()).padStart(2,'0')}`;
+    const name = `Kvisa voicemail - ${who} - ${stamp}.mp3`, file = new File([blob], name, {type:'audio/mpeg'});
+    if(navigator.canShare && navigator.canShare({files:[file]}) && matchMedia('(pointer: coarse)').matches){
+      try{ await navigator.share({files:[file], title: name}); }catch(_){}
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      showToast('Voicemail downloaded');
+    }
+    await markHeard(c);
   }catch(e){ showToast(e.message); }
 }
 
