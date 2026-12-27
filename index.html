@@ -397,6 +397,18 @@ label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margi
 .practice-bar .btn{background:rgba(255,255,255,.18);color:#fff;border:none;}
 .practice-bar .btn:hover{background:rgba(255,255,255,.3);}
 .vm-dl svg{width:16px;height:16px;}
+.keypad{max-width:320px;margin:6px auto 0;text-align:center;}
+.dial-display{width:100%;border:none;background:transparent;text-align:center;font-size:30px;font-weight:600;letter-spacing:1px;color:var(--ink);padding:8px 0;outline:none;}
+.dial-who{font-size:14px;color:var(--primary-dark);min-height:20px;margin-bottom:10px;}
+.dial-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 22px;justify-items:center;}
+.dial-key{width:74px;height:74px;border-radius:50%;border:none;background:var(--surface-2);font-size:28px;font-weight:500;color:var(--ink);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;}
+.dial-key small{font-size:10px;letter-spacing:2px;color:var(--ink-soft);margin-top:3px;font-weight:600;}
+.dial-key:active{background:var(--line);}
+.dial-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;justify-items:center;align-items:center;margin-top:16px;}
+.dial-call{width:74px;height:74px;border-radius:50%;border:none;background:#2e9e5b;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.dial-call svg{width:30px;height:30px;}
+.dial-call:disabled{opacity:.4;cursor:default;}
+.dial-back{border:none;background:none;font-size:26px;color:var(--ink-soft);cursor:pointer;width:60px;height:60px;}
 .line-card{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);padding:12px 14px;margin-bottom:12px;}
 .nav-item svg{width:19px;height:19px;}
 .line-pill{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:var(--surface);color:var(--primary-dark);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;}
@@ -497,7 +509,7 @@ const state = {
   expanded: {},           // finished requests opened from their one-line view
   volSort: 'rotation', volDays: [],
   navStack: [],           // where to go back to from a profile page
-  callTab: 'calls', callSearch: '',
+  callTab: 'calls', callSearch: '', dial: '',
   weekly: {kind:'driver', offset:0},
   contacts: [], lists: [], messages: [], posts: [], postNumbers: [], offers: [],
   calls: [], voiceReady: false,   // the Kvisa phone line
@@ -2774,6 +2786,14 @@ function initEvents(){
         if(state.profile) state.profile.phone = data.line_phone;
         state.modal = null; showToast(`Kvisa calls now ring ${data.line_name}`); break;
       }
+      case 'dial-key': state.dial = ((state.dial||'') + actionEl.getAttribute('data-key')).slice(0, 20); render(); break;
+      case 'dial-back': state.dial = (state.dial||'').slice(0, -1); render(); break;
+      case 'dial-call': {
+        const d = (state.dial||'').replace(/\D/g,'');
+        if(d.length < 10){ showToast('Enter the full number'); break; }
+        if(state.voiceReady && !state.practice) await callOut(d.slice(-10)); else location.href = 'tel:' + d;
+        break;
+      }
       case 'call-tab': state.callTab = actionEl.getAttribute('data-tab'); render(); break;
       case 'call-out': await callOut(actionEl.getAttribute('data-phone')); break;
       case 'save-my-phone': {
@@ -3308,9 +3328,20 @@ function callRow(c){
 }
 function callsPage(){
   const tab = state.callTab || 'calls';
-  const tabs = [['calls','Calls', 0], ['voicemails','Voicemails', newVoicemails()], ['contacts','Contacts', 0]];
+  const tabs = [['calls','Calls', 0], ['voicemails','Voicemails', newVoicemails()], ['contacts','Contacts', 0], ['keypad','Keypad', 0]];
   let body;
-  if(tab === 'contacts'){
+  if(tab === 'keypad'){
+    const digits = (state.dial||'').replace(/\D/g,''), who = digits.length >= 10 ? whoIs(digits.slice(-10)) : null;
+    const keys = [['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']];
+    body = `<div class="keypad">
+      <input class="dial-display" type="tel" inputmode="tel" autocomplete="off" placeholder="Enter a number" value="${esc(state.dial||'')}" data-live="dial">
+      <div class="dial-who">${who ? `${esc(who.name)} · ${kindLabel(who.kind)}` : '&nbsp;'}</div>
+      <div class="dial-grid">${keys.map(([k,l])=>`<button class="dial-key" data-action="dial-key" data-key="${k}">${k}<small>${l||'&nbsp;'}</small></button>`).join('')}</div>
+      <div class="dial-actions"><span></span>
+        <button class="dial-call" data-action="dial-call" aria-label="Call" ${digits.length >= 10 ? '' : 'disabled'}>${icon('phone')}</button>
+        ${state.dial ? `<button class="dial-back" data-action="dial-back" aria-label="Delete">⌫</button>` : '<span></span>'}</div>
+    </div>`;
+  } else if(tab === 'contacts'){
     const q = (state.callSearch||'').trim().toLowerCase(), digits = q.replace(/\D/g,'');
     const people = everyone().filter(p=> !q || p.name.toLowerCase().includes(q) || (digits.length>=3 && p.phone.includes(digits))).sort((a,b)=>a.name.localeCompare(b.name));
     body = `<div class="toolbar"><div class="search-box">${icon('search')}<input placeholder="Search" value="${esc(state.callSearch||'')}" data-live="callSearch"></div></div>

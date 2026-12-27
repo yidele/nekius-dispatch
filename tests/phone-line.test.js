@@ -81,6 +81,17 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
   await tap('.tab[data-tab="contacts"]');
   await page.fill('[data-live="callSearch"]', 'Suri');
   check('Contacts lists people with a call button', await page.locator('.conv-row', { hasText: 'Suri Friedman' }).locator('[data-action="call-out"]').count() === 1);
+  await tap('.tab[data-tab="keypad"]');
+  for (const k of '845555020') await tap(`.dial-key[data-key="${k}"]`);
+  check('the call button waits for a full number', await page.locator('.dial-call').isDisabled());
+  await tap('.dial-key[data-key="2"]'); await tap('.dial-back'); await tap('.dial-key[data-key="1"]');
+  check('the keypad shows who the number belongs to', (await page.locator('.dial-who').textContent()).includes('Suri Friedman'));
+  const before = voiceCalls.filter(c => c.step === 'call').length;
+  await tap('.dial-call');
+  const last = voiceCalls.filter(c => c.step === 'call');
+  check('the keypad calls the number from the Kvisa line', last.length === before + 1 && JSON.parse(last[last.length - 1].body).to === '8455550201');
+  await page.fill('.dial-display', '(212) 555-1234');
+  check('a number can also be typed or pasted', !(await page.locator('.dial-call').isDisabled()));
   await nav('messages'); await tap('.tab[data-tab="contacts"]'); await page.fill('[data-live="msgContactSearch"]', 'Suri'); await tap('.conv-row:has-text("Suri Friedman")');
   check('a person\'s conversation shows their calls', await page.locator('.call-chip', { hasText: 'answered by Abraham' }).count() === 1);
   // in Practice mode, taking the line still really changes who gets calls
