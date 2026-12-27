@@ -540,3 +540,12 @@ alter table volunteers add column if not exists unavailable_at timestamptz;  -- 
 --   Edge Function `voice` (supabase/functions/voice): Twilio webhooks + calling out + voicemail playback.
 --   Needs the Edge Function secret TWILIO_AUTH_TOKEN for calling out, voicemail playback and checking Twilio's signature.
 -- ============================================================
+
+-- ============================================================
+-- Calling from inside the app (migration app_calling)
+--   calls.conference: app calls are small Twilio conferences ("kv-<CallSid of the app's leg>"), one row per person dialed
+--   calls.on_hold: that person is on hold
+--   app_settings.twiml_app_sid: the Twilio "app" that sends app calls to the voice function (step=client)
+--   voice_keys: the app's Twilio calling key; row-level security on and no policies, so only the voice function reads it
+--   The voice function makes the key and the Twilio app itself the first time someone calls from the app.
+-- ============================================================

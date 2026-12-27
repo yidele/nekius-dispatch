@@ -469,6 +469,46 @@ label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margi
   .shell-main.fill .thread{min-height:0;}
   .thread .bubbles{flex:1;min-height:0;max-height:none;}
 }
+
+/* call screen */
+.call-screen{position:fixed;inset:0;z-index:90;background:linear-gradient(180deg,#17332c,#0f231e);color:#fff;display:flex;flex-direction:column;align-items:center;padding:calc(env(safe-area-inset-top) + 14px) 22px calc(env(safe-area-inset-bottom) + 26px);overflow-y:auto;}
+body.on-call{overflow:hidden;}
+.call-min{align-self:flex-start;background:rgba(255,255,255,.12);border:none;color:#fff;border-radius:999px;padding:7px 14px;font-size:15px;cursor:pointer;}
+.call-top{text-align:center;margin-top:22px;}
+.call-avatar{width:92px;height:92px;border-radius:50%;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:600;margin:0 auto 14px;}
+.call-name{font-size:28px;font-weight:600;}
+.call-number{font-size:15px;opacity:.7;margin-top:2px;}
+.call-status{font-size:17px;opacity:.85;margin-top:8px;font-variant-numeric:tabular-nums;}
+.call-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px 26px;margin:auto 0 0;padding-top:30px;}
+.call-btn-r{display:flex;flex-direction:column;align-items:center;gap:7px;background:none;border:none;color:#fff;font-size:13px;cursor:pointer;}
+.call-btn-ic{width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;}
+.call-btn-ic svg{width:28px;height:28px;}
+.call-btn-r.on .call-btn-ic{background:#fff;color:#17332c;}
+.call-btn-r:disabled{opacity:.35;cursor:default;}
+.call-end{width:74px;height:74px;border-radius:50%;border:none;background:#e5484d;color:#fff;margin-top:30px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.call-end svg{width:32px;height:32px;transform:rotate(135deg);}
+.call-pad{margin-top:auto;}
+.call-pad .dial-key{background:rgba(255,255,255,.14);color:#fff;}
+.call-digits{font-size:26px;letter-spacing:3px;margin-top:auto;min-height:34px;}
+.call-hide{background:none;border:none;color:#fff;opacity:.8;font-size:15px;margin-top:14px;cursor:pointer;}
+.call-add{width:100%;max-width:360px;margin-top:24px;display:flex;flex-direction:column;gap:8px;}
+.call-add-input{width:100%;padding:13px 14px;border-radius:12px;border:none;font-size:17px;}
+.call-add-row{display:flex;justify-content:space-between;background:rgba(255,255,255,.12);border:none;color:#fff;border-radius:12px;padding:12px 14px;font-size:15px;cursor:pointer;text-align:left;}
+.call-add-row span{opacity:.75;}
+.call-people{width:100%;max-width:380px;margin-top:20px;display:flex;flex-direction:column;gap:8px;}
+.call-person{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;}
+.call-person > div{flex:1;}
+.call-person .sub{color:rgba(255,255,255,.7);}
+.call-person.gone{opacity:.5;}
+.call-person .btn-outline{color:#fff;border-color:rgba(255,255,255,.4);background:transparent;}
+.call-drop{background:#e5484d;color:#fff;border:none;}
+.call-swap{margin-top:12px;color:#fff;border-color:rgba(255,255,255,.4);background:transparent;width:auto;}
+.call-bar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:8px;background:#2e9e5b;color:#fff;padding:9px 14px;padding-top:calc(env(safe-area-inset-top) + 9px);font-size:14px;cursor:pointer;}
+.call-bar svg{width:16px;height:16px;}
+.call-bar-back{margin-left:auto;font-weight:600;}
+body.on-call-bar .header{top:38px;}
+.call-bar{z-index:45;}
+body.on-call-bar .thread.full{top:calc(var(--vvt, 0px) + 38px);height:calc(var(--vvh, 100dvh) - 38px);}
 </style>
 </head>
 <body>
@@ -558,7 +598,9 @@ function render(){
   const sameView = viewKey() === lastViewKey;
   notePageChange();
   const r = routes[state.route] || routes.dashboard;
-  document.getElementById('app').innerHTML = layout(r());
+  document.getElementById('app').innerHTML = callBar() + layout(r()) + callScreen();
+  document.body.classList.toggle('on-call-bar', !!(state.call && state.call.minimized));
+  document.body.classList.toggle('on-call', !!(state.call && !state.call.minimized));
   lastViewKey = viewKey();
   for(const sel of SCROLLERS) document.querySelectorAll(sel).forEach((el, i)=>{
     const was = scrolls[sel+i];
@@ -2730,6 +2772,7 @@ function initEvents(){
     }
     if(!actionEl) return;
     const action = actionEl.getAttribute('data-action');
+    if(action.startsWith('call-') && !['call-out','call-tab'].includes(action)){ await handleCallAction(action, actionEl); return; }
 
     switch(action){
       case 'toggle-menu': state.menuOpen = !state.menuOpen; render(); break;
@@ -3378,6 +3421,7 @@ function myPhoneModal(){
 }
 async function callOut(to){
   if(state.practice){ showToast('Not in Practice mode'); return; }
+  if(appCallingSupported()){ await startAppCall(normPhone(to)); return; }
   const who = whoIs(to);
   if(!state.profile?.phone){ state.modal = {type:'myPhone', to, name: who?.name}; state.draft = {}; render(); return; }
   if(!confirm(`Call ${who?.name || fmtPhone(to)} from the Kvisa line?\n\nYour phone (${fmtPhone(state.profile.phone)}) rings first. Answer it, and you're connected.`)) return;
@@ -3419,6 +3463,194 @@ async function downloadVoicemail(id){
     }
     await markHeard(c);
   }catch(e){ showToast(e.message); }
+}
+
+const SV = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON_MIC = SV('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>');
+const ICON_MIC_OFF = SV('<path d="M2 2l20 20"/><path d="M9 9v1a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.7-1.3"/><path d="M19 10a7 7 0 0 1-1.2 3.9M5 10a7 7 0 0 0 11.3 5.5M12 17v5"/>');
+const ICON_PAD = SV('<circle cx="6" cy="5" r="1.3"/><circle cx="12" cy="5" r="1.3"/><circle cx="18" cy="5" r="1.3"/><circle cx="6" cy="11" r="1.3"/><circle cx="12" cy="11" r="1.3"/><circle cx="18" cy="11" r="1.3"/><circle cx="6" cy="17" r="1.3"/><circle cx="12" cy="17" r="1.3"/><circle cx="18" cy="17" r="1.3"/>');
+const ICON_SPEAKER = SV('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>');
+const ICON_PLUS = SV('<path d="M12 5v14M5 12h14"/>');
+const ICON_PAUSE = SV('<path d="M9 5v14M15 5v14"/>');
+const ICON_MERGE = SV('<path d="M7 4v5a5 5 0 0 0 5 5 5 5 0 0 1 5 5v1M17 4v5a5 5 0 0 1-3 4.6"/>');
+/* ============================= Calling from the app ============================= */
+// The app is the phone: calls go out from the Kvisa number using this device's microphone (Twilio's calling
+// library). Each call is a small conference on Twilio's side, so hold / add call / merge work like a phone.
+// Who's on the call and their status come from the `calls` table (live updates), written by the phone function.
+const VOICE_SDK = 'https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.19.2/dist/twilio.min.js';
+let twDevice = null, twCall = null, dtmfTimer = null;
+function appCallingSupported(){ return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.RTCPeerConnection); }
+async function loadVoiceSdk(){
+  if(window.Twilio && window.Twilio.Device) return;
+  await new Promise((res, rej)=>{ const sc = document.createElement('script'); sc.src = VOICE_SDK; sc.onload = res; sc.onerror = () => rej(new Error('Could not load calling. Check the internet connection.')); document.head.appendChild(sc); });
+}
+async function voiceToken(){
+  const r = await voiceFetch('token'); const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.token) throw new Error(d.error || 'Could not start calling');
+  return d.token;
+}
+async function getDevice(){
+  if(twDevice) return twDevice;
+  await loadVoiceSdk();
+  twDevice = new Twilio.Device(await voiceToken(), {codecPreferences: ['opus','pcmu'], closeProtection: 'You are on a call'});
+  twDevice.on('tokenWillExpire', async () => { try{ twDevice.updateToken(await voiceToken()); }catch(_){} });
+  twDevice.on('error', e => { if(state.call) showToast(e.message || 'Calling problem'); });
+  return twDevice;
+}
+async function startAppCall(to){
+  if(state.call){ showToast('You are already on a call. Use Add call.'); return; }
+  const who = whoIs(to);
+  state.call = {to, name: who?.name || fmtPhone(to), conf: null, muted: false, speaker: false, panel: null, addQ: '', minimized: false, digits: '', startedAt: Date.now()};
+  state.menuOpen = false; render();
+  try{
+    const dev = await getDevice();
+    twCall = await dev.connect({params: {To: '+1' + to}});
+    twCall.on('accept', c => { if(!state.call) return; state.call.conf = 'kv-' + c.parameters.CallSid; render(); });
+    for(const ev of ['disconnect', 'cancel', 'reject']) twCall.on(ev, callEnded);
+    twCall.on('error', e => showToast(e.message || 'Call problem'));
+  }catch(e){ twCall = null; state.call = null; render(); showToast(e.message); }
+}
+function callEnded(){
+  const c = state.call; twCall = null; state.call = null; clearTimeout(dtmfTimer);
+  render();
+  if(c) showToast('Call ended');
+}
+function callPeople(){ return state.call?.conf ? state.calls.filter(c => c.conference === state.call.conf).sort((a,b)=>a.id - b.id) : []; }
+function personStatus(p){
+  if(p.ended_at) return p.status === 'answered' ? 'Ended' : p.status === 'failed' ? 'Failed' : 'No answer';
+  if(p.on_hold) return 'On hold';
+  if(p.status === 'answered' && p.answered_at) return `<span data-since="${new Date(p.answered_at).getTime()}">${fmtDuration(Math.round((Date.now() - new Date(p.answered_at))/1000))}</span>`;
+  return 'Ringing…';
+}
+async function callControl(step, body = {}){
+  if(!state.call?.conf){ showToast('Still connecting…'); return false; }
+  const r = await voiceFetch(step, {body: {conf: state.call.conf, ...body}});
+  if(!r.ok){ showToast((await r.json().catch(()=>({}))).error || 'That did not work'); return false; }
+  return true;
+}
+function callBar(){
+  if(!state.call || !state.call.minimized) return '';
+  const live = callPeople().filter(p => !p.ended_at), first = live[0];
+  return `<div class="call-bar" data-action="call-restore">${icon('phone')}<b>${esc(live.length > 1 ? `${live.length} people` : state.call.name)}</b>
+    <span>${first ? personStatus(first) : 'Calling…'}</span><span class="call-bar-back">Back to call</span></div>`;
+}
+function callScreen(){
+  const c = state.call; if(!c || c.minimized) return '';
+  const people = callPeople(), live = people.filter(p => !p.ended_at), many = people.length > 1;
+  const held = live.filter(p => p.on_hold), talking = live.filter(p => !p.on_hold);
+  const main = people.length === 0 ? (c.conf ? 'Calling…' : 'Connecting…') : !many ? personStatus(people[0]) : `${live.length} on the call`;
+  const btn = (action, ic, label, on = false, off = false) => `<button class="call-btn-r ${on ? 'on' : ''}" data-action="${action}" ${off ? 'disabled' : ''}><span class="call-btn-ic">${ic}</span><span>${label}</span></button>`;
+  let middle;
+  if(c.panel === 'pad'){
+    const keys = ['1','2','3','4','5','6','7','8','9','*','0','#'];
+    middle = `<div class="call-digits">${esc(c.digits || '')}&nbsp;</div>
+      <div class="dial-grid call-pad">${keys.map(k => `<button class="dial-key" data-action="call-dtmf" data-key="${k}">${k}</button>`).join('')}</div>
+      <button class="call-hide" data-action="call-panel" data-panel="">Hide keypad</button>`;
+  } else if(c.panel === 'add'){
+    const q = (c.addQ || '').trim().toLowerCase(), digits = q.replace(/\D/g, '');
+    const matches = q ? everyone().filter(p => p.name.toLowerCase().includes(q) || (digits.length >= 3 && p.phone.includes(digits))).slice(0, 6) : [];
+    middle = `<div class="call-add">
+      <input class="call-add-input" type="text" inputmode="search" placeholder="Name or number" value="${esc(c.addQ || '')}" data-live="call.addQ">
+      ${matches.map(p => `<button class="call-add-row" data-action="call-add-go" data-phone="${esc(p.phone)}"><b>${esc(p.name)}</b><span>${esc(fmtPhone(p.phone))}</span></button>`).join('')}
+      ${digits.length >= 10 ? `<button class="btn btn-primary" data-action="call-add-go" data-phone="${digits.slice(-10)}">${icon('phone')} Call ${esc(fmtPhone(digits.slice(-10)))}</button>` : ''}
+      <button class="call-hide" data-action="call-panel" data-panel="">Cancel</button></div>`;
+  } else {
+    const anyHeld = held.length > 0;
+    middle = `<div class="call-grid">
+      ${btn('call-mute', c.muted ? ICON_MIC_OFF : ICON_MIC, 'Mute', c.muted)}
+      ${btn('call-panel" data-panel="pad', ICON_PAD, 'Keypad', false, !talking.some(p => p.answered_at))}
+      ${btn('call-speaker', ICON_SPEAKER, 'Speaker', c.speaker)}
+      ${btn('call-panel" data-panel="add', ICON_PLUS, 'Add call', false, !c.conf)}
+      ${many && anyHeld && talking.length ? btn('call-merge', ICON_MERGE, 'Merge') : btn('call-hold', ICON_PAUSE, anyHeld ? 'Resume' : 'Hold', anyHeld, !live.length)}
+      ${btn('call-message', icon('chat'), 'Message', false, !(isEditor() || state.settings.sms_connected))}
+    </div>`;
+  }
+  return `<div class="call-screen">
+    <button class="call-min" data-action="call-minimize" aria-label="Use the app">⌄ <span>App</span></button>
+    <div class="call-top">
+      ${many ? '' : `<div class="call-avatar">${esc(initials(c.name))}</div>`}
+      <div class="call-name">${esc(many ? 'Conference' : c.name)}</div>
+      ${many ? '' : `<div class="call-number">${whoIs(c.to) ? esc(fmtPhone(c.to)) : ''}</div>`}
+      <div class="call-status">${main}</div>
+    </div>
+    ${many ? `<div class="call-people">${people.map(p => `<div class="call-person ${p.ended_at ? 'gone' : ''}">
+        <div><b>${esc(whoIs(p.phone)?.name || fmtPhone(p.phone))}</b><div class="sub">${personStatus(p)}</div></div>
+        ${p.ended_at ? '' : `${held.length && talking.length > 1 || live.length > 1 ? `<button class="btn btn-outline btn-sm btn-auto" data-action="call-hold-one" data-id="${p.id}">${p.on_hold ? 'Resume' : 'Hold'}</button>` : ''}
+          <button class="btn btn-sm btn-auto call-drop" data-action="call-drop" data-id="${p.id}">End</button>`}</div>`).join('')}</div>` : ''}
+    ${many && held.length && talking.length ? `<button class="btn btn-outline call-swap" data-action="call-swap">⇅ Swap</button>` : ''}
+    ${middle}
+    <button class="call-end" data-action="call-hangup" aria-label="End call">${icon('phone')}</button>
+  </div>`;
+}
+// timers on the call screen tick every second without redrawing the page; while on a call, also re-read the call
+// from the database every few seconds in case a live update was missed
+setInterval(() => {
+  document.querySelectorAll('[data-since]').forEach(el => { el.textContent = fmtDuration(Math.round((Date.now() - Number(el.getAttribute('data-since')))/1000)); });
+}, 1000);
+setInterval(async () => {
+  if(!state.call?.conf || state.practice) return;
+  const {data} = await sb.from('calls').select('*').eq('conference', state.call.conf);
+  if(!data || !state.call) return;
+  let changed = false;
+  for(const row of data){
+    const i = state.calls.findIndex(c => c.id === row.id);
+    if(i < 0){ state.calls.unshift(row); changed = true; }
+    else if(JSON.stringify(state.calls[i]) !== JSON.stringify(row)){ state.calls[i] = row; changed = true; }
+  }
+  if(changed && !document.querySelector('.call-add-input:focus')) render();
+}, 3000);
+async function handleCallAction(action, el){
+  const c = state.call; if(!c) return;
+  switch(action){
+    case 'call-minimize': c.minimized = true; render(); break;
+    case 'call-restore': c.minimized = false; render(); break;
+    case 'call-hangup': if(twCall) twCall.disconnect(); else callEnded(); break;
+    case 'call-mute': c.muted = !c.muted; twCall?.mute(c.muted); render(); break;
+    case 'call-speaker': {
+      const audio = twDevice?.audio;
+      if(audio && audio.isOutputSelectionSupported && audio.availableOutputDevices.size > 1){
+        const ids = [...audio.availableOutputDevices.keys()];
+        c.speaker = !c.speaker;
+        await audio.speakerDevices.set(c.speaker ? (ids.find(id => /speaker/i.test(audio.availableOutputDevices.get(id).label)) || ids[1]) : 'default');
+        render();
+      } else showToast('On iPhone: open Control Center and tap the sound button to pick the speaker. iPads always use the speaker.');
+      break;
+    }
+    case 'call-panel': c.panel = el.getAttribute('data-panel') || null; c.addQ = ''; render(); break;
+    case 'call-dtmf': {
+      const k = el.getAttribute('data-key'); c.digits = (c.digits || '') + k;
+      c._pending = (c._pending || '') + k;
+      render();
+      clearTimeout(dtmfTimer);
+      dtmfTimer = setTimeout(async () => { const d = c._pending; c._pending = ''; if(d && state.call === c) await callControl('dtmf', {digits: d}); }, 700);
+      break;
+    }
+    case 'call-add-go': {
+      const to = normPhone(el.getAttribute('data-phone'));
+      c.panel = null; c.addQ = ''; render();
+      if(await callControl('add', {to})) showToast(`Calling ${whoIs(to)?.name || fmtPhone(to)}…`);
+      break;
+    }
+    case 'call-hold': {
+      const live = callPeople().filter(p => !p.ended_at), anyHeld = live.some(p => p.on_hold);
+      for(const p of live) if(!!p.on_hold === anyHeld){ p.on_hold = !anyHeld; await callControl('hold', {row: p.id, hold: !anyHeld}); }
+      render(); break;
+    }
+    case 'call-hold-one': { const p = byId(state.calls, el.getAttribute('data-id')); if(p){ p.on_hold = !p.on_hold; await callControl('hold', {row: p.id, hold: p.on_hold}); render(); } break; }
+    case 'call-merge': { callPeople().forEach(p => p.on_hold = false); await callControl('merge'); render(); break; }
+    case 'call-swap': {
+      const live = callPeople().filter(p => !p.ended_at);
+      for(const p of live){ p.on_hold = !p.on_hold; await callControl('hold', {row: p.id, hold: p.on_hold}); }
+      render(); break;
+    }
+    case 'call-drop': { const p = byId(state.calls, el.getAttribute('data-id')); if(p) await callControl('drop', {row: p.id}); break; }
+    case 'call-message': {
+      const p = callPeople().find(x => !x.ended_at && !x.on_hold) || {phone: c.to};
+      c.minimized = true;
+      state.route = 'messages'; state.msgTab = 'inbox'; state.msgPhone = p.phone; state.modal = null; state.menuOpen = false;
+      render(); break;
+    }
+  }
 }
 
 /* ============================= Practice mode ============================= */

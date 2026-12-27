@@ -22,6 +22,8 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
   await page.route('https://photon.komoot.io/**', r => r.abort());
   await page.addInitScript(() => { HTMLMediaElement.prototype.play = function(){ window.__played = (window.__played || 0) + 1; return Promise.resolve(); }; });
   await page.goto('file://' + appPath);
+  // these checks cover the fallback for devices that can't call from the app (your cell rings first); tests/app-calling.test.js covers calling from the app
+  await page.evaluate(() => { window.appCallingSupported = () => false; });
   const tap = async sel => { await page.locator(sel).locator('visible=true').first().click({ timeout: 8000 }); await page.waitForTimeout(150); };
   const nav = async r => { if (await page.locator('.thread-back').isVisible()) await tap('[data-action="close-thread"]'); if (await page.locator('.menu-btn').isVisible()) await tap('[data-action="toggle-menu"]'); await tap(`.nav-item[data-nav="${r}"]`); };
   const db = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__db)));
