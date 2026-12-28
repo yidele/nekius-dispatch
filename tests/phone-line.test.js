@@ -47,6 +47,8 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
   // calling out: first time asks for your own cell, then rings it
   await nav('volunteers');
   await tap('.list-card:has-text("Suri Friedman") [data-action="call-out"]');
+  check('tapping a number opens the keypad with the number filled in', (await page.locator('.dial-display').inputValue()) === '(845) 555-0201');
+  await tap('.dial-call');
   check('first call out asks for your cell', await page.locator('.modal h2', { hasText: 'Your phone' }).count() === 1);
   await page.fill('.modal [data-bind="phone"]', '845-555-9999');
   await tap('.modal [data-action="save-my-phone"]');
@@ -68,7 +70,7 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
     const items = [...document.querySelectorAll('.drawer-nav .nav-item')].map(x => x.getAttribute('data-nav'));
     return items.indexOf('calls') === items.indexOf('messages') + 1;
   }) && (await page.locator('.nav-item[data-nav="calls"] .nav-count').first().textContent()) === '1');
-  await nav('calls');
+  await nav('calls'); await tap('.tab[data-tab="calls"]');
   check('the Calls page shows who gets calls', await page.locator('.line-card', { hasText: 'Yidel K' }).count() === 1);
   check('calls are listed: answered, voicemail, missed', await page.locator('.conv-row', { hasText: 'answered by Abraham' }).count() === 1
     && await page.locator('.conv-row', { hasText: 'Voicemail · 0:24' }).count() === 1 && await page.locator('.conv-row', { hasText: 'Missed call' }).count() === 1);
@@ -84,6 +86,7 @@ const results = []; const check = (n, ok, x = '') => results.push(`${ok ? 'PASS'
   await page.fill('[data-live="callSearch"]', 'Suri');
   check('Contacts lists people with a call button', await page.locator('.conv-row', { hasText: 'Suri Friedman' }).locator('[data-action="call-out"]').count() === 1);
   await tap('.tab[data-tab="keypad"]');
+  await page.fill('.dial-display', '');
   for (const k of '845555020') await tap(`.dial-key[data-key="${k}"]`);
   check('the call button waits for a full number', await page.locator('.dial-call').isDisabled());
   await tap('.dial-key[data-key="2"]'); await tap('.dial-back'); await tap('.dial-key[data-key="1"]');

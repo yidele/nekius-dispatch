@@ -39,6 +39,7 @@ const FAKE_SDK = `window.Twilio = { Device: class {
     return ok({ ok: true });
   });
   await page.route('https://photon.komoot.io/**', r => r.abort());
+  await page.addInitScript(() => { navigator.audioSession = { type: 'auto' }; });   // the iPhone setting for earpiece / speaker
   await page.goto('file://' + path.join(__dirname, '..', 'index.html'));
   const tap = async sel => { await page.locator(sel).locator('visible=true').first().click({ timeout: 8000 }); await page.waitForTimeout(150); };
   const nav = async r => { if (await page.locator('.menu-btn').isVisible()) await tap('[data-action="toggle-menu"]'); await tap(`.nav-item[data-nav="${r}"]`); };
@@ -82,6 +83,11 @@ const FAKE_SDK = `window.Twilio = { Device: class {
   check('when they answer, a timer runs', /^0:0\d$/.test((await page.locator('.call-status').textContent()).trim()), await page.locator('.call-status').textContent());
 
   await tap('[data-action="call-mute"]');
+  check('the call starts on the earpiece, not the speaker', await page.evaluate(() => navigator.audioSession.type) === 'play-and-record');
+  await tap('[data-action="call-speaker"]');
+  check('Speaker switches to the speaker', await page.evaluate(() => navigator.audioSession.type) === 'auto');
+  await tap('[data-action="call-speaker"]');
+  check('and back to the earpiece', await page.evaluate(() => navigator.audioSession.type) === 'play-and-record');
   check('Mute mutes the microphone', (await tw()).muted === true && await page.locator('.call-btn-r.on').count() === 1);
   await tap('[data-action="call-mute"]');
 
@@ -125,6 +131,18 @@ const FAKE_SDK = `window.Twilio = { Device: class {
   await tap('[data-action="call-merge"]');
   await page.waitForTimeout(3300);
   check('Merge puts everyone together', voice.some(v => v.step === 'merge') && await page.locator('.call-person', { hasText: 'On hold' }).count() === 0);
+  check('a merged call says Conference', (await page.locator('.call-name').textContent()) === 'Conference' && (await page.locator('.call-status').textContent()).includes('merged'));
+  check('a merged call has no Swap or Merge', await page.locator('[data-action="call-swap"]').count() === 0 && await page.locator('[data-action="call-merge"]').count() === 0);
+  n0 = voice.length;
+  await tap('[data-action="call-hold"]');
+  check('Hold on a conference holds everyone', voice.slice(n0).filter(v => v.step === 'hold' && v.body.hold === true).length === 2);
+  await page.evaluate(conf => window.__db.calls.filter(c => c.conference === conf).forEach(c => c.on_hold = true), CONF);
+  await page.waitForTimeout(3300);
+  n0 = voice.length;
+  await tap('[data-action="call-hold"]');
+  check('and Resume brings everyone back', voice.slice(n0).filter(v => v.step === 'hold' && v.body.hold === false).length === 2);
+  await page.evaluate(conf => window.__db.calls.filter(c => c.conference === conf).forEach(c => c.on_hold = false), CONF);
+  await page.waitForTimeout(3300);
   await tap('.call-person:has-text("Moshe") [data-action="call-drop"]');
   check('one person can be dropped from the call', voice.some(v => v.step === 'drop' && v.body.row === 51));
   check('and they leave the screen right away; back to a normal call', await page.locator('.call-person').count() === 0 && (await page.locator('.call-name').textContent()) === 'Suri Friedman');
@@ -132,6 +150,11 @@ const FAKE_SDK = `window.Twilio = { Device: class {
   // use the app during the call, text the person, come back
   await tap('[data-action="call-minimize"]');
   check('you can leave the call screen and use the app; a green bar shows the call', await page.locator('.call-screen').count() === 0 && await page.locator('.call-bar').count() === 1);
+  await nav('volunteers');
+  await tap('.list-card:has-text("Suri Friedman") [data-action="call-out"]');
+  check('tapping a number during a call opens Add call with it filled in', await page.locator('.call-screen .dial-display').count() === 1 && (await page.locator('.call-screen .dial-display').inputValue()) === '(845) 555-0201');
+  await tap('.call-screen [data-action="call-panel"][data-panel=""]');
+  await tap('[data-action="call-minimize"]');
   await nav('clients');
   check('the bar stays while moving around the app', await page.locator('.call-bar').count() === 1);
   await tap('.call-bar');

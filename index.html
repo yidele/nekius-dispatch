@@ -512,6 +512,8 @@ body.on-call{overflow:hidden;}
 .call-person{cursor:pointer;}
 .call-person.talking{background:rgba(255,255,255,.2);}
 .call-person.held{opacity:.75;}
+.call-person.in-conf{cursor:default;}
+.call-avatar svg{width:40px;height:40px;}
 .call-drop{width:40px;height:40px;border-radius:50%;border:none;background:#e5484d;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
 .call-drop svg{width:18px;height:18px;transform:rotate(135deg);}
 .call-add-input{width:100%;padding:13px 14px;border-radius:12px;border:none;font-size:17px;}
@@ -2861,7 +2863,13 @@ function initEvents(){
         break;
       }
       case 'call-tab': state.callTab = actionEl.getAttribute('data-tab'); render(); break;
-      case 'call-out': await callOut(actionEl.getAttribute('data-phone')); break;
+      case 'call-out': {
+        // like a confirmation: the number waits on the keypad, the green button calls
+        const ph = normPhone(actionEl.getAttribute('data-phone'));
+        if(state.call){ Object.assign(state.call, {minimized: false, panel: 'add', addMode: 'keypad', addDial: fmtPhone(ph)}); state.modal = null; state.menuOpen = false; render(); break; }
+        state.route = 'calls'; state.routeId = null; state.callTab = 'keypad'; state.dial = fmtPhone(ph); state.modal = null; state.menuOpen = false;
+        render(); window.scrollTo(0, 0); break;
+      }
       case 'save-my-phone': {
         const {data, error} = await realSb.rpc('set_my_phone', {p_phone: state.draft.phone});
         if(error){ showToast(error.message); break; }
@@ -3548,6 +3556,7 @@ async function startAppCall(to){
   const who = whoIs(to);
   state.call = {to, name: who?.name || fmtPhone(to), conf: null, muted: false, speaker: false, panel: null, addQ: '', minimized: false, digits: '', startedAt: Date.now()};
   state.menuOpen = false; render();
+  setSpeaker(false);
   try{
     const dev = await getDevice();
     twCall = await dev.connect({params: {To: '+1' + to}});
@@ -3556,8 +3565,15 @@ async function startAppCall(to){
     twCall.on('error', e => showToast(e.message || 'Call problem'));
   }catch(e){ twCall = null; state.call = null; render(); showToast(e.message); }
 }
+// iPhone: "play-and-record" tells it this is a phone call (sound from the earpiece); "auto" lets it use the speaker
+function setSpeaker(on){
+  const as = navigator.audioSession;
+  if(!as) return false;
+  try{ as.type = on ? 'auto' : 'play-and-record'; return true; }catch(_){ return false; }
+}
 function callEnded(){
   const c = state.call; twCall = null; state.call = null; clearTimeout(dtmfTimer);
+  try{ if(navigator.audioSession) navigator.audioSession.type = 'auto'; }catch(_){}
   render();
   if(c) showToast('Call ended');
 }
@@ -3588,6 +3604,7 @@ function callScreen(){
   const solo = live.length === 1 ? live[0] : null;
   const soloName = solo ? (whoIs(solo.phone)?.name || fmtPhone(solo.phone)) : c.name;
   const soloPhone = solo ? solo.phone : c.to;
+  const merged = many && held.length === 0, allHeld = many && talking.length === 0, split = many && !merged && !allHeld;
   const main = live.length === 0 ? (callPeople().length ? 'Ending…' : c.conf ? 'Calling…' : 'Connecting…') : !many ? personStatus(solo) : `${live.length} on the call`;
   const btn = (action, ic, label, on = false, off = false, extra = '') => `<button class="call-btn-r ${on ? 'on' : ''}" data-action="${action}" ${extra} ${off ? 'disabled' : ''}><span class="call-btn-ic">${ic}</span><span>${label}</span></button>`;
   let middle;
@@ -3617,9 +3634,9 @@ function callScreen(){
       ${btn('call-panel', ICON_PAD, 'Keypad', false, !canTalk, 'data-panel="pad"')}
       ${btn('call-speaker', ICON_SPEAKER, 'Speaker', c.speaker)}
       ${btn('call-panel', ICON_PLUS, 'Add call', false, !c.conf, 'data-panel="add"')}
-      ${btn('call-hold', ICON_PAUSE, 'Hold', !many && held.length > 0, !live.length || (many && !talking.length))}
+      ${btn('call-hold', ICON_PAUSE, (!many && held.length) || allHeld ? 'Resume' : 'Hold', (!many && held.length > 0) || allHeld, !live.length)}
       ${btn('call-message', icon('chat'), 'Message', false, !(isEditor() || state.settings.sms_connected))}
-      ${many ? btn('call-merge', ICON_MERGE, 'Merge', false, held.length === 0) + btn('call-swap', ICON_SWAP, 'Swap', false, live.length !== 2) : ''}
+      ${split ? btn('call-merge', ICON_MERGE, 'Merge') + (live.length === 2 ? btn('call-swap', ICON_SWAP, 'Swap') : '') : ''}
     </div>`;
   }
   // adding a call: the keypad takes the screen, with a small line for the call you're on
@@ -3629,8 +3646,9 @@ function callScreen(){
   </div>`;
   return `<div class="call-screen">
     <button class="call-min" data-action="call-minimize" aria-label="Use the app">⌄ <span>App</span></button>
-    ${many ? `<div class="call-people">${live.map(p => `<div class="call-person ${p.on_hold ? 'held' : 'talking'}" data-action="call-focus" data-id="${p.id}">
-        <div><b>${esc(whoIs(p.phone)?.name || fmtPhone(p.phone))}</b><div class="sub">${personStatus(p)}</div></div>
+    ${many ? `${merged || allHeld ? `<div class="call-top"><div class="call-avatar">${ICON_MERGE}</div><div class="call-name">Conference</div><div class="call-status">${allHeld ? 'On hold' : `${live.length} people · merged`}</div></div>` : ''}
+      <div class="call-people">${live.map(p => `<div class="call-person ${merged || allHeld ? 'in-conf' : p.on_hold ? 'held' : 'talking'}" ${split ? `data-action="call-focus" data-id="${p.id}"` : ''}>
+        <div><b>${esc(whoIs(p.phone)?.name || fmtPhone(p.phone))}</b><div class="sub">${merged ? (p.answered_at ? 'In the conference' : 'Ringing…') : personStatus(p)}</div></div>
         <button class="call-drop" data-action="call-drop" data-id="${p.id}" aria-label="End this call">${icon('phone')}</button></div>`).join('')}</div>`
     : `<div class="call-top">
       <div class="call-avatar">${esc(initials(soloName))}</div>
@@ -3668,12 +3686,13 @@ async function handleCallAction(action, el){
     case 'call-mute': c.muted = !c.muted; twCall?.mute(c.muted); render(); break;
     case 'call-speaker': {
       const audio = twDevice?.audio;
-      if(audio && audio.isOutputSelectionSupported && audio.availableOutputDevices.size > 1){
+      if(navigator.audioSession){ c.speaker = !c.speaker; setSpeaker(c.speaker); render(); }
+      else if(audio && audio.isOutputSelectionSupported && audio.availableOutputDevices.size > 1){
         const ids = [...audio.availableOutputDevices.keys()];
         c.speaker = !c.speaker;
         await audio.speakerDevices.set(c.speaker ? (ids.find(id => /speaker/i.test(audio.availableOutputDevices.get(id).label)) || ids[1]) : 'default');
         render();
-      } else showToast('On iPhone: open Control Center and tap the sound button to pick the speaker. iPads always use the speaker.');
+      } else showToast('This device picks the speaker by itself. iPads always use the speaker.');
       break;
     }
     case 'call-panel': c.panel = el.getAttribute('data-panel') || null; c.addQ = ''; c.addDial = ''; c.addMode = 'keypad'; render(); break;
@@ -3705,8 +3724,9 @@ async function handleCallAction(action, el){
     case 'call-hold': {
       // one person: hold / resume. Two or more: hold whoever you're talking to
       const live = callPeople().filter(p => !p.ended_at);
-      const targets = live.length === 1 ? live : live.filter(p => !p.on_hold);
-      const hold = live.length === 1 ? !live[0].on_hold : true;
+      const allHeld = live.length > 1 && live.every(p => p.on_hold);
+      const targets = live.length === 1 || allHeld ? live : live.filter(p => !p.on_hold);
+      const hold = live.length === 1 ? !live[0].on_hold : !allHeld;
       for(const p of targets){ p.on_hold = hold; render(); await callControl('hold', {row: p.id, hold}); }
       break;
     }
